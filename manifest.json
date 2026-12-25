@@ -1,0 +1,19 @@
+{
+  "name": "Turtle — Study Flip Clock",
+  "short_name": "Turtle",
+  "description": "Full-screen flip clock with themes, animations, Pomodoro timer, and ambient soundscapes for focused study on phone and PC.",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#091511",
+  "theme_color": "#091511",
+  "icons": [
+    {
+      "src": "./icon.svg?v=2",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
