@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="obsidian" data-anim="classic" data-font="grotesk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d0d0f" id="metaThemeColor" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Turtle" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="description" content="Turtle — full-screen flip clock with curated themes, 3D animations, Pomodoro & study timers, and ambient soundscapes for phone and PC." />
+  <title>Turtle — Study Flip Clock</title>
+  <link rel="manifest" href="./manifest.json?v=2" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg?v=2" />
+  <link rel="apple-touch-icon" href="./icon.svg?v=2" />
+  <link rel="stylesheet" href="./styles.css?v=24" />
+</head>
+<body>
+  <!-- Background layers -->
+  <div class="bg-base" aria-hidden="true"></div>
+  <div class="bg-aurora" aria-hidden="true"></div>
+  <canvas id="fxCanvas" class="bg-canvas" aria-hidden="true"></canvas>
+  <canvas id="fxCanvasFront" class="bg-canvas-front" aria-hidden="true"></canvas>
+  <div class="bg-grain" aria-hidden="true"></div>
+  <div class="bg-vignette" aria-hidden="true"></div>
+  <div id="dimOverlay" class="dim-overlay" aria-hidden="true"></div>
+
+  <!-- Top Ambient Progress Bar (for Pomodoro / Countdown) -->
+  <div id="progressTrack" class="progress-track" aria-hidden="true">
+    <div id="progressFill" class="progress-fill"></div>
+  </div>
+
+  <!-- Top Minimal Status Bar (auto-hides in zen mode) -->
+  <header id="topBar" class="top-bar ui-chrome">
+    <div class="top-left">
+      <div class="mode-pills" role="tablist" aria-label="Clock Mode">
+        <button class="pill-btn active" data-mode="clock" role="tab" aria-selected="true" title="Live Clock (1)">Clock</button>
+        <button class="pill-btn" data-mode="pomodoro" role="tab" aria-selected="false" title="Pomodoro Timer (2)">Focus</button>
+        <button class="pill-btn" data-mode="countdown" role="tab" aria-selected="false" title="Countdown Timer (3)">Timer</button>
+        <button class="pill-btn" data-mode="stopwatch" role="tab" aria-selected="false" title="Stopwatch (4)">Stopwatch</button>
+      </div>
+    </div>
+
+    <div class="top-right">
+      <button id="wakeLockBtn" class="icon-btn" title="Keep Screen Awake" aria-label="Keep Screen Awake" aria-pressed="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+        </svg>
+      </button>
+      <button id="lockBtn" class="icon-btn" title="Lock Controls (L)" aria-label="Lock Controls" aria-pressed="false">
+        <svg class="icon-unlock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>
+        </svg>
+        <svg class="icon-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+        </svg>
+      </button>
+      <button id="soundBtn" class="icon-btn" title="Sound & Ambience (M)" aria-label="Toggle Sound" aria-pressed="false">
+        <svg class="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+        </svg>
+        <svg class="icon-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>
+        </svg>
+      </button>
+      <button id="rotateBtn" class="icon-btn" title="Rotate Clock: Auto / Horizontal / Vertical (O)" aria-label="Rotate Clock Orientation">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="6" y="3" width="12" height="18" rx="2.5"/><path d="M21 12a9 9 0 0 0-9-9"/><polyline points="19 3 21 5 19 7"/>
+        </svg>
+      </button>
+      <button id="fullscreenBtn" class="icon-btn" title="Toggle Fullscreen (F)" aria-label="Toggle Fullscreen">
+        <svg class="icon-fs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
+        </svg>
+        <svg class="icon-fs-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>
+        </svg>
+      </button>
+      <button id="settingsBtn" class="icon-btn" title="Customize Themes & Settings (S)" aria-label="Open Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+        </svg>
+      </button>
+      <button id="exitBtn" class="icon-btn icon-btn-exit" title="Exit Focus Session (Q)" aria-label="Exit App">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Full-Screen Stage -->
+  <main id="stage" class="stage" aria-live="off">
+    <div id="burnInShift" class="clock-wrapper">
+      <!-- Optional subtle session label & phase indicator -->
+      <div id="metaAbove" class="meta-above">
+        <span id="phaseBadge" class="phase-badge hidden">FOCUS</span>
+        <span id="dateDisplay" class="date-display">FRIDAY · DEC 25</span>
+      </div>
+
+      <!-- The Flip Clock Cards -->
+      <div id="flipClock" class="flip-clock show-seconds" role="timer" aria-label="Flip Clock Display">
+        <!-- Group 1: Hours / Minutes (depending on mode) -->
+        <div class="flip-unit" data-unit="a">
+          <div class="flip-card" id="cardA" data-value="00">
+            <span class="card-badge-tl" id="ampmBadge">AM</span>
+            <span class="card-badge-br" id="subLabelA"></span>
+            <div class="card-face card-top"><span class="digit-text">00</span></div>
+            <div class="card-face card-bottom"><span class="digit-text">00</span></div>
+            <div class="flap flap-top"><span class="digit-text">00</span></div>
+            <div class="flap flap-bottom"><span class="digit-text">00</span></div>
+            <div class="morph-layer morph-old" aria-hidden="true"><span class="digit-text">00</span></div>
+            <div class="morph-layer morph-new" aria-hidden="true"><span class="digit-text">00</span></div>
+            <div class="hinge-line" aria-hidden="true"></div>
+            <div class="hinge-cap hinge-cap-l" aria-hidden="true"></div>
+            <div class="hinge-cap hinge-cap-r" aria-hidden="true"></div>
+          </div>
+        </div>
+
+        <div class="flip-sep" aria-hidden="true">
+          <span class="sep-dot"></span>
+          <span class="sep-dot"></span>
+        </div>
+
+        <!-- Group 2: Minutes / Seconds -->
+        <div class="flip-unit" data-unit="b">
+          <div class="flip-card" id="cardB" data-value="00">
+            <span class="card-badge-br" id="subLabelB"></span>
+            <div class="card-face card-top"><span class="digit-text">00</span></div>
+            <div class="card-face card-bottom"><span class="digit-text">00</span></div>
+            <div class="flap flap-top"><span class="digit-text">00</span></div>
+            <div class="flap flap-bottom"><span class="digit-text">00</span></div>
+            <div class="morph-layer morph-old" aria-hidden="true"><span class="digit-text">00</span></div>
+            <div class="morph-layer morph-new" aria-hidden="true"><span class="digit-text">00</span></div>
+            <div class="hinge-line" aria-hidden="true"></div>
+            <div class="hinge-cap hinge-cap-l" aria-hidden="true"></div>
+            <div class="hinge-cap hinge-cap-r" aria-hidden="true"></div>
+          </div>
+        </div>
+
+        <div class="flip-sep sep-sec" id="sepSec" aria-hidden="true">
+          <span class="sep-dot"></span>
+          <span class="sep-dot"></span>
+        </div>
+
+        <!-- Group 3: Optional Seconds / Hundredths -->
+        <div class="flip-unit unit-sec" id="unitSec" data-unit="c">
+          <div class="flip-card card-sec" id="cardC" data-value="00">
+            <span class="card-badge-br" id="subLabelC"></span>
+            <div class="card-face card-top"><span class="digit-text">00</span></div>
+            <div class="card-face card-bottom"><span class="digit-text">00</span></div>
+            <div class="flap flap-top"><span class="digit-text">00</span></div>
+            <div class="flap flap-bottom"><span class="digit-text">00</span></div>
+            <div class="morph-layer morph-old" aria-hidden="true"><span class="digit-text">00</span></div>
+            <div class="morph-layer morph-new" aria-hidden="true"><span class="digit-text">00</span></div>
+            <div class="hinge-line" aria-hidden="true"></div>
+            <div class="hinge-cap hinge-cap-l" aria-hidden="true"></div>
+            <div class="hinge-cap hinge-cap-r" aria-hidden="true"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Optional subtle focus intention & Pomodoro dots -->
+      <div id="metaBelow" class="meta-below">
+        <div id="pomoDots" class="pomo-dots hidden" aria-label="Completed Pomodoro Sessions"></div>
+        <button id="intentionBtn" class="intention-btn" title="Click to edit your current study goal">
+          <span id="intentionText">Tap to set study focus…</span>
+        </button>
+        <input id="intentionInput" class="intention-input hidden" type="text" maxlength="64" placeholder="What are you focusing on?" aria-label="Study focus intention" />
+
+        <!-- Live Focus World Growth / Sand Saturation Bar -->
+        <div id="worldGrowthBar" class="world-growth-bar hidden" aria-live="off">
+          <div class="wg-meta">
+            <span id="wgStageLabel" class="wg-stage">Seed</span>
+            <span id="wgPercent" class="wg-pct">0%</span>
+          </div>
+          <div class="wg-track">
+            <div id="wgFill" class="wg-fill"></div>
+            <span class="wg-pip" style="left:25%"></span>
+            <span class="wg-pip" style="left:50%"></span>
+            <span class="wg-pip" style="left:75%"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Floating Bottom Control Dock (auto-hides in zen mode) -->
+  <footer id="bottomDock" class="bottom-dock ui-chrome">
+    <!-- Timer Controls (shown for Focus / Timer / Stopwatch) -->
+    <div id="timerControls" class="dock-group hidden">
+      <button id="resetBtn" class="dock-icon-btn" title="Reset (R)" aria-label="Reset Timer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>
+        </svg>
+      </button>
+      <button id="playPauseBtn" class="dock-primary-btn" title="Start / Pause (Space)" aria-label="Start or Pause">
+        <svg class="icon-play" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"/></svg>
+        <svg class="icon-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4.5" height="16" rx="1"/><rect x="13.5" y="4" width="4.5" height="16" rx="1"/></svg>
+        <span id="playPauseLabel">Start</span>
+      </button>
+      <button id="skipBtn" class="dock-icon-btn" title="Skip Phase" aria-label="Skip Phase">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>
+        </svg>
+      </button>
+      <button id="quickSetBtn" class="dock-chip-btn" title="Quick Duration Presets">25 / 5</button>
+    </div>
+
+    <!-- Divider -->
+    <div class="dock-divider" id="dockDivider"></div>
+
+    <!-- Quick Theme & Animation Bar -->
+    <div class="dock-group dock-quick">
+      <button id="prevThemeBtn" class="dock-icon-btn" title="Previous Theme (←)" aria-label="Previous Theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <button id="themeNameBtn" class="dock-chip-btn" title="Click to browse themes">
+        <span class="theme-dot" id="currentThemeDot"></span>
+        <span id="currentThemeLabel">Obsidian</span>
+      </button>
+      <button id="nextThemeBtn" class="dock-icon-btn" title="Next Theme (→)" aria-label="Next Theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+      <button id="animCycleBtn" class="dock-chip-btn dock-hide-xs" title="Cycle Flip Animation (A)">
+        <span id="currentAnimLabel">Classic Flap</span>
+      </button>
+      <button id="secondsToggleBtn" class="dock-chip-btn dock-toggle-btn active" title="Show / Hide Seconds (C)" aria-label="Show or Hide Seconds" aria-pressed="true">
+        <span class="sec-dot"></span>
+        <span>Sec</span>
+      </button>
+    </div>
+
+    <!-- Compact Today Stats Chip -->
+    <button id="statsChip" class="dock-stat-btn dock-hide-sm" title="Today's Focus Stats">
+      <span id="todayMinutes">0m</span> today
+    </button>
+  </footer>
+
+  <!-- Quick Presets Popover -->
+  <div id="presetsPopover" class="popover hidden" role="dialog" aria-label="Timer Presets">
+    <div id="presetsContent"></div>
+  </div>
+
+  <!-- Zen Lock Unlock Pill -->
+  <button id="unlockPill" class="unlock-pill hidden" aria-label="Unlock Controls">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+    </svg>
+    <span>Locked — hold or tap to unlock</span>
+  </button>
+
+  <!-- Completion Finale Banner (Sand Dunes / Forest Flowers & Sunset) -->
+  <div id="finaleBanner" class="finale-banner hidden" role="status" aria-live="polite">
+    <div class="finale-text">
+      <div class="finale-kicker" id="finaleKicker">FOCUS COMPLETE</div>
+      <div class="finale-title" id="finaleTitle">Golden Sunset Dunes</div>
+    </div>
+    <div class="finale-actions">
+      <button id="finaleBreakBtn" class="finale-btn-primary">Start Break</button>
+      <button id="finaleDismissBtn" class="finale-btn-ghost">Dismiss</button>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Settings & Theme Customizer Drawer -->
+  <div id="drawerBackdrop" class="drawer-backdrop" aria-hidden="true"></div>
+  <aside id="settingsDrawer" class="settings-drawer" aria-label="Customize Flip Clock" aria-hidden="true">
+    <div class="drawer-header">
+      <div>
+        <h2>Studio Settings</h2>
+        <p class="drawer-sub">Themes, motion, audio &amp; study session</p>
+      </div>
+      <button id="closeDrawerBtn" class="icon-btn" aria-label="Close Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="drawer-tabs" role="tablist">
+      <button class="dtab active" data-tab="themes" role="tab">Themes</button>
+      <button class="dtab" data-tab="motion" role="tab">Motion</button>
+      <button class="dtab" data-tab="study" role="tab">Study</button>
+      <button class="dtab" data-tab="audio" role="tab">Audio</button>
+    </div>
+
+    <div class="drawer-body">
+      <!-- TAB: THEMES -->
+      <section class="tab-panel active" data-panel="themes">
+        <div class="section-label">19 Curated Themes</div>
+        <div id="themeGrid" class="theme-grid"></div>
+
+        <div id="buddyPickerWrap" class="buddy-picker-wrap hidden">
+          <div class="section-label">3D Study Buddy Figurine</div>
+          <div id="buddyGrid" class="chip-grid"></div>
+          <button id="buddyClimbBtn" class="secondary-btn full-width">Bring Ladder &amp; Climb Clock!</button>
+          <div class="hint-block">Tap your buddy anytime to jump &amp; wave — or watch it bring a ladder and sit right on top of the clock!</div>
+        </div>
+
+        <div class="section-label">Ambient Background Effect</div>
+        <div id="fxGrid" class="chip-grid"></div>
+
+        <div class="section-label">Digit Typography</div>
+        <div id="fontGrid" class="chip-grid"></div>
+
+        <div class="section-label">Display Comfort</div>
+        <div class="control-row">
+          <span>Night Dimmer</span>
+          <span class="control-val" id="dimValue">0%</span>
+        </div>
+        <input id="dimSlider" type="range" min="0" max="75" value="0" class="range-input" />
+
+        <div class="control-row toggle-row">
+          <div>
+            <div>Card Scale</div>
+            <div class="hint">Adjust flip card size for phone or ultrawide</div>
+          </div>
+          <span class="control-val" id="scaleValue">100%</span>
+        </div>
+        <input id="scaleSlider" type="range" min="65" max="115" value="100" class="range-input" />
+      </section>
+
+      <!-- TAB: MOTION -->
+      <section class="tab-panel" data-panel="motion">
+        <div class="section-label">Flip Animation Style</div>
+        <div id="animGrid" class="anim-grid"></div>
+
+        <div class="section-label">Animation Speed</div>
+        <div class="control-row">
+          <span>Flip Duration</span>
+          <span class="control-val" id="speedValue">620ms</span>
+        </div>
+        <input id="speedSlider" type="range" min="250" max="1100" step="10" value="620" class="range-input" />
+
+        <div class="section-label">Visual Details</div>
+        <label class="switch-row">
+          <div>
+            <div>Show Seconds</div>
+            <div class="hint">Hide for calmer, zero-distraction focus</div>
+          </div>
+          <input type="checkbox" id="optShowSeconds" checked />
+          <span class="switch"></span>
+        </label>
+        <label class="switch-row">
+          <div>
+            <div>24-Hour Format</div>
+            <div class="hint">Off uses 12-hour clock with AM/PM badge</div>
+          </div>
+          <input type="checkbox" id="opt24Hour" />
+          <span class="switch"></span>
+        </label>
+        <label class="switch-row">
+          <div>
+            <div>Show Separator Dots</div>
+            <div class="hint">Pulse colon dots gently each second</div>
+          </div>
+          <input type="checkbox" id="optShowColons" checked />
+          <span class="switch"></span>
+        </label>
+        <label class="switch-row">
+          <div>
+            <div>Show Date &amp; Day</div>
+            <div class="hint">Displays minimal date above the clock</div>
+          </div>
+          <input type="checkbox" id="optShowDate" checked />
+          <span class="switch"></span>
+        </label>
+        <label class="switch-row">
+          <div>
+            <div>Show Card Hinge Notches</div>
+            <div class="hint">Classic mechanical split-flap pins</div>
+          </div>
+          <input type="checkbox" id="optShowHinges" checked />
+          <span class="switch"></span>
+        </label>
+        <label class="switch-row">
+          <div>
+            <div>OLED Burn-In Protection</div>
+            <div class="hint">Subtly shifts clock a few pixels periodically</div>
+          </div>
+          <input type="checkbox" id="optBurnIn" checked />
+          <span class="switch"></span>
+        </label>
+        <div class="section-label">Screen Orientation (Phone &amp; Tablet)</div>
+        <div id="orientGrid" class="chip-grid">
+          <button class="choice-chip active" data-orient-id="auto">Auto Rotate</button>
+          <button class="choice-chip" data-orient-id="horizontal">Horizontal</button>
+          <button class="choice-chip" data-orient-id="vertical">Vertical</button>
+        </div>
+
+        <label class="switch-row">
+          <div>
+            <div>Portrait Stacked Layout</div>
+            <div class="hint">Stacks Hours over Minutes on vertical screens</div>
+          </div>
+          <input type="checkbox" id="optStackPortrait" checked />
+          <span class="switch"></span>
+        </label>
+        <button id="previewFlipBtn" class="secondary-btn full-width">Trigger Test Flip</button>
+      </section>
+
+      <!-- TAB: STUDY -->
+      <section class="tab-panel" data-panel="study">
+        <div class="stats-card">
+          <div class="stat-item">
+            <div class="stat-num" id="statTodayMin">0m</div>
+            <div class="stat-lbl">Focused Today</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-num" id="statSessions">0</div>
+            <div class="stat-lbl">Sessions Done</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-num" id="statStreak">0d</div>
+            <div class="stat-lbl">Study Streak</div>
+          </div>
+        </div>
+
+        <div class="section-label">Focus-Exclusive Worlds</div>
+        <div class="focus-world-grid">
+          <button class="world-card world-card-sahara" data-world-theme="sahara">
+            <div class="world-badge">Focus Only</div>
+            <div class="world-title">Sahara Sand</div>
+            <div class="world-desc">Falling sand automata &amp; cone pile</div>
+          </button>
+          <button class="world-card world-card-grove" data-world-theme="grove">
+            <div class="world-badge">Focus Only</div>
+            <div class="world-title">Living Grove</div>
+            <div class="world-desc">Seed grows into tree &amp; ecosystem</div>
+          </button>
+        </div>
+        <div class="control-row">
+          <span>World Growth / Sand Level</span>
+          <span class="control-val" id="worldPreviewVal">Live</span>
+        </div>
+        <input id="worldPreviewSlider" type="range" min="-1" max="100" value="-1" class="range-input" />
+        <div class="hint-block">Slide to preview 0–100%, or slide all the way left to sync with your live Focus timer.</div>
+        <button id="previewFinaleBtn" class="secondary-btn full-width">Preview Sunset Finale Effect</button>
+
+        <div class="section-label">Custom Focus Timer (Hours &amp; Minutes)</div>
+        <div class="custom-focus-row">
+          <label>H <input id="focusHoursInput" type="number" min="0" max="6" value="0" /></label>
+          <label>M <input id="focusMinsInput" type="number" min="0" max="59" value="25" /></label>
+          <button id="applyFocusBtn" class="secondary-btn">Set Focus</button>
+        </div>
+
+        <div class="section-label">Pomodoro Durations (minutes)</div>
+        <div class="stepper-grid">
+          <div class="stepper-box">
+            <span>Focus</span>
+            <div class="stepper">
+              <button data-step="focus" data-dir="-1">−</button>
+              <strong id="valFocusMin">25</strong>
+              <button data-step="focus" data-dir="1">+</button>
+            </div>
+          </div>
+          <div class="stepper-box">
+            <span>Short Break</span>
+            <div class="stepper">
+              <button data-step="short" data-dir="-1">−</button>
+              <strong id="valShortMin">5</strong>
+              <button data-step="short" data-dir="1">+</button>
+            </div>
+          </div>
+          <div class="stepper-box">
+            <span>Long Break</span>
+            <div class="stepper">
+              <button data-step="long" data-dir="-1">−</button>
+              <strong id="valLongMin">15</strong>
+              <button data-step="long" data-dir="1">+</button>
+            </div>
+          </div>
+          <div class="stepper-box">
+            <span>Rounds</span>
+            <div class="stepper">
+              <button data-step="rounds" data-dir="-1">−</button>
+              <strong id="valRounds">4</strong>
+              <button data-step="rounds" data-dir="1">+</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-label">Session Behavior</div>
+        <label class="switch-row">
+          <div>
+            <div>Auto-Start Breaks</div>
+            <div class="hint">Begin break right when focus finishes</div>
+          </div>
+          <input type="checkbox" id="optAutoBreak" />
+          <span class="switch"></span>
+        </label>
+        <label class="switch-row">
+          <div>
+            <div>Auto-Start Next Focus</div>
+            <div class="hint">Continue seamlessly after break ends</div>
+          </div>
+          <input type="checkbox" id="optAutoFocus" />
+          <span class="switch"></span>
+        </label>
+        <label class="switch-row">
+          <div>
+            <div>Auto-Hide Controls</div>
+            <div class="hint">Fade chrome after 3s of stillness</div>
+          </div>
+          <input type="checkbox" id="optAutoHide" checked />
+          <span class="switch"></span>
+        </label>
+        <label class="switch-row">
+          <div>
+            <div>Show Focus Intention Line</div>
+            <div class="hint">Quiet study goal label beneath the clock</div>
+          </div>
+          <input type="checkbox" id="optShowIntention" checked />
+          <span class="switch"></span>
+        </label>
+        <label class="switch-row">
+          <div>
+            <div>Show Progress Bar</div>
+            <div class="hint">Ultra-thin edge line during timers</div>
+          </div>
+          <input type="checkbox" id="optShowProgress" checked />
+          <span class="switch"></span>
+        </label>
+
+        <div class="section-label">Custom Countdown</div>
+        <div class="custom-cd-row">
+          <label>H <input id="cdHours" type="number" min="0" max="23" value="0" /></label>
+          <label>M <input id="cdMins" type="number" min="0" max="59" value="45" /></label>
+          <label>S <input id="cdSecs" type="number" min="0" max="59" value="0" /></label>
+          <button id="applyCdBtn" class="secondary-btn">Set</button>
+        </div>
+
+        <button id="resetStatsBtn" class="danger-link">Reset Today's Stats</button>
+      </section>
+
+      <!-- TAB: AUDIO -->
+      <section class="tab-panel" data-panel="audio">
+        <div class="section-label">Clock Feedback</div>
+        <label class="switch-row">
+          <div>
+            <div>Mechanical Flip Clack</div>
+            <div class="hint">Subtle tactile sound on every card flip</div>
+          </div>
+          <input type="checkbox" id="optTickSound" />
+          <span class="switch"></span>
+        </label>
+        <label class="switch-row">
+          <div>
+            <div>Session Complete Chime</div>
+            <div class="hint">Warm bell when a focus or break timer ends</div>
+          </div>
+          <input type="checkbox" id="optChimeSound" checked />
+          <span class="switch"></span>
+        </label>
+        <div class="control-row">
+          <span>Feedback Volume</span>
+          <span class="control-val" id="sfxVolVal">55%</span>
+        </div>
+        <input id="sfxVolSlider" type="range" min="0" max="100" value="55" class="range-input" />
+        <button id="testChimeBtn" class="secondary-btn full-width">Test Completion Chime</button>
+
+        <div class="section-label">Offline Study Soundscape</div>
+        <p class="hint-block">Synthesized locally via Web Audio — works with zero internet.</p>
+        <div id="ambientGrid" class="chip-grid"></div>
+        <div class="control-row">
+          <span>Ambient Volume</span>
+          <span class="control-val" id="ambVolVal">40%</span>
+        </div>
+        <input id="ambVolSlider" type="range" min="0" max="100" value="40" class="range-input" />
+
+        <div class="section-label">Keyboard Shortcuts (PC)</div>
+        <div class="shortcuts-list">
+          <div><kbd>Space</kbd> Start / Pause</div>
+          <div><kbd>R</kbd> Reset Timer</div>
+          <div><kbd>F</kbd> Fullscreen</div>
+          <div><kbd>←</kbd> <kbd>→</kbd> Switch Theme</div>
+          <div><kbd>A</kbd> Cycle Animation</div>
+          <div><kbd>C</kbd> Toggle Seconds</div>
+          <div><kbd>O</kbd> Rotate Screen</div>
+          <div><kbd>Q</kbd> Quit Prompt</div>
+          <div><kbd>M</kbd> Mute / Unmute</div>
+          <div><kbd>L</kbd> Lock Controls</div>
+          <div><kbd>S</kbd> Settings Drawer</div>
+          <div><kbd>1–4</kbd> Switch Mode</div>
+          <div><kbd>Esc</kbd> Close / Exit</div>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Break-Focus Exit Confirmation Modal -->
+  <div id="exitModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="exitModalTitle">
+    <div class="exit-modal">
+      <div class="modal-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+        </svg>
+      </div>
+      <h2 id="exitModalTitle">Are you really ready to break focus?</h2>
+      <p id="exitModalSub" class="modal-sub">Stay locked in a little longer — your momentum matters.</p>
+      <div class="modal-actions">
+        <button id="continueFocusBtn" class="modal-btn modal-btn-primary">Continue on App</button>
+        <button id="confirmQuitBtn" class="modal-btn modal-btn-quit">Quit</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quiet Quit Screen (fallback when browser prevents closing tab) -->
+  <div id="quitScreen" class="modal-backdrop hidden" role="status">
+    <div class="exit-modal">
+      <h2>Focus session ended</h2>
+      <p class="modal-sub" id="quitScreenSub">Great work showing up today. You can safely close this tab.</p>
+      <div class="modal-actions">
+        <button id="resumeAppBtn" class="modal-btn modal-btn-primary">Back to Turtle</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js?v=24"></script>
+</body>
+</html>
