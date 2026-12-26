@@ -1,0 +1,13 @@
+{
+  "name": "turtle-flip-clock",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "copy-web": "node scripts/copy-web.js",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

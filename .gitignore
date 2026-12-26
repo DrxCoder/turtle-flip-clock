@@ -12,3 +12,8 @@ desktop.ini
 # Local dev / logs
 node_modules/
 *.log
+
+# Desktop (Tauri) build output
+dist/
+src-tauri/target/
+src-tauri/gen/

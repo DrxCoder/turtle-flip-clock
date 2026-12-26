@@ -4071,8 +4071,13 @@
     }
   }
 
+  // Set only inside the Windows (Tauri) app, where HTML fullscreen fills just the
+  // web view and window.close() is ignored, so the native window is driven directly.
+  const desktopWindow = window.__TAURI__?.window.getCurrentWindow() ?? null;
+
   function syncFullscreenState() {
     const nativeFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    desktopWindow?.setFullscreen(nativeFs).catch(() => {});
     if (nativeFs) runtime.pseudoFullscreen = false;
     const isFs = nativeFs || runtime.pseudoFullscreen;
     const enteredFs = !runtime.wasFullscreen && isFs;
@@ -4185,7 +4190,8 @@
     dom.quitScreen.classList.remove('hidden');
 
     // Attempt to close window (succeeds for PWAs/launched windows; regular tabs show quitScreen)
-    try { window.close(); } catch {}
+    if (desktopWindow) desktopWindow.destroy().catch(() => {});
+    else try { window.close(); } catch {}
   }
 
   function resumeFromQuitScreen() {
