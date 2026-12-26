@@ -588,10 +588,12 @@ button:focus-visible, input:focus-visible {
     radial-gradient(42% 48% at 52% 76%, var(--aurora-3), transparent 72%);
   filter: blur(55px);
   animation: auroraDrift 22s ease-in-out infinite alternate;
+  animation-play-state: paused;
 }
 
 body[data-fx="aurora"] .bg-aurora {
   opacity: 1;
+  animation-play-state: running;
 }
 
 @keyframes auroraDrift {

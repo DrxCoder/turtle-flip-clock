@@ -3117,28 +3117,112 @@
       rafId = requestAnimationFrame(step);
     }
 
+    // Restart only when the effect (or OLED's loop on/off state) actually changes,
+    // so unrelated settings don't wipe the sand, snow drifts or buddy.
+    const ANIMATED_FX = new Set(['rain', 'stars', 'sakura', 'dust', 'sand', 'ecosystem', 'snow', 'buddy', 'grid3d']);
+    let activeKey = null;
+    const effectKey = (type) => `${type}|${settings.theme === 'oled'}`;
+
+    function syncEffect(type) {
+      if (effectKey(type) !== activeKey) setEffect(type);
+    }
+
     function setEffect(type) {
+      activeKey = effectKey(type);
       currentFx = type;
       body.dataset.fx = type;
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = null;
       }
-      ctx.clearRect(0, 0, width, height);
-      fctx.clearRect(0, 0, width, height);
-      if (settings.theme !== 'oled' || ['rain', 'stars', 'sakura', 'dust', 'sand', 'ecosystem', 'snow', 'buddy', 'grid3d'].includes(type)) {
-        resize();
+      pausedByHidden = false;
+      resize();
+      if (ANIMATED_FX.has(type)) {
         seedParticles(type);
         lastTs = 0;
         rafId = requestAnimationFrame(step);
+      } else {
+        drawStaticRoom();
       }
     }
 
-    window.addEventListener('resize', () => {
+    // With no canvas effect there is nothing to animate: paint the room once (not on OLED Black)
+    function drawStaticRoom() {
+      if (settings.theme === 'oled') return;
+      ctx.clearRect(0, 0, width, height);
+      roomParallax.cx = 0;
+      roomParallax.cy = 0;
+      renderGridRoom(0, 10, true); // dt 0 = centred; t 10 = depth rings evenly spaced
+      ctx.globalAlpha = 1;
+    }
+
+    // Re-allocate the sand grid for a new viewport, keeping the pile (bottom-anchored, centred)
+    function resizeSandGrid() {
+      const cell = width >= 1400 ? 3 : 2;
+      if (cell !== sandCell) { initSand(); return; }
+      const newW = Math.max(80, Math.ceil(width / cell));
+      const newH = Math.max(80, Math.ceil(height / cell));
+      if (newW === gridW && newH === gridH) return;
+
+      const next = new Uint8Array(newW * newH);
+      const dx = Math.floor((newW - gridW) / 2);
+      const dy = newH - gridH;
+      sandCount = 0;
+      for (let y = 0; y < gridH; y++) {
+        const ny = y + dy;
+        if (ny < 0) continue;
+        for (let x = 0; x < gridW; x++) {
+          const nx = x + dx;
+          const val = sandGrid[y * gridW + x];
+          if (val === 0 || nx < 0 || nx >= newW) continue;
+          next[ny * newW + nx] = val;
+          sandCount++;
+        }
+      }
+      gridW = newW;
+      gridH = newH;
+      sandGrid = next;
+      colTop = new Int16Array(gridW);
+      sandOff.width = gridW;
+      sandOff.height = gridH;
+      sandImg = sandOffCtx.createImageData(gridW, gridH);
+      sandPixels = sandImg.data;
+    }
+
+    function handleResize() {
+      const oldW = width;
+      const oldH = height;
+      const oldDprW = canvas.width;
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      if (window.innerWidth === oldW && window.innerHeight === oldH && Math.floor(oldW * dpr) === oldDprW) return;
       resize();
-      if (['rain', 'stars', 'sakura', 'dust', 'sand', 'ecosystem', 'snow', 'buddy', 'grid3d'].includes(currentFx)) {
+      // Resizing clears the canvas, so a static frame has to be painted again
+      if (!ANIMATED_FX.has(currentFx)) { drawStaticRoom(); return; }
+      if (!oldW || !oldH) return;
+
+      // Move what's on screen into the new viewport instead of re-seeding it
+      const sx = width / oldW;
+      const sy = height / oldH;
+      [particles, snowFlakes, sandGrains, impactSparks].forEach((list) => {
+        list.forEach((p) => { p.x *= sx; p.y *= sy; });
+      });
+      buddyState.x *= sx;
+      buddyState.targetX *= sx;
+      buddyState.ladderX *= sx;
+      buddyState.ball.x *= sx;
+
+      if (currentFx === 'sand' && sandImg) resizeSandGrid();
+      // Simple particle fields carry no progress: re-seed them if the area changed a lot
+      const areaRatio = (width * height) / (oldW * oldH);
+      if (['rain', 'stars', 'sakura', 'dust'].includes(currentFx) && (areaRatio > 1.3 || areaRatio < 0.7)) {
         seedParticles(currentFx);
       }
+    }
+
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(handleResize, 200);
     });
 
     document.addEventListener('visibilitychange', () => {
@@ -3150,7 +3234,7 @@
     });
 
     resize();
-    return { setEffect, pokeBuddy, spawnBuddyVisit, startLadderAdventure };
+    return { setEffect, syncEffect, pokeBuddy, spawnBuddyVisit, startLadderAdventure };
   })();
 
   /* ============================================================================
@@ -3428,6 +3512,8 @@
       || (settings.mode === 'stopwatch' && runtime.swRunning);
     dom.playPauseBtn.classList.toggle('running', running);
     dom.playPauseLabel.textContent = running ? 'Pause' : 'Start';
+    // Start/pause/reset/mode changes move the next second boundary
+    scheduleTick();
   }
 
   function getWorldStageLabel(type, p) {
@@ -3654,7 +3740,7 @@
     dom.soundBtn.setAttribute('aria-pressed', String(!settings.masterMuted));
     dom.soundBtn.classList.toggle('active', !settings.masterMuted && (settings.tickSound || settings.ambient !== 'off'));
 
-    fxEngine.setEffect(settings.fx);
+    fxEngine.syncEffect(settings.fx);
     document.querySelectorAll('.pill-btn').forEach((btn) => {
       const active = btn.dataset.mode === settings.mode;
       btn.classList.toggle('active', active);
@@ -4733,19 +4819,42 @@
   /* ============================================================================
      MAIN TICK LOOP & BOOTSTRAP
      ============================================================================ */
-  function startTickLoop() {
-    setInterval(() => {
-      const sec = new Date().getSeconds();
-      if (sec !== runtime.lastSecond) {
-        runtime.lastSecond = sec;
-        if (settings.showColons) {
-          dom.flipClock.classList.add('pulse-colons');
-          dom.flipClock.querySelectorAll('.sep-dot').forEach((d) => d.classList.toggle('dim', sec % 2 === 1));
-        }
+  // Wake only when something on screen can change: the next wall-clock second,
+  // or the next second of a running timer (which is offset from the wall clock).
+  let tickTimer = null;
+
+  function msUntilNextTick() {
+    const now = Date.now();
+    let wait = 1000 - (now % 1000);
+    let timerWait = 0;
+    if (settings.mode === 'pomodoro' && runtime.pomoRunning) {
+      timerWait = (runtime.pomoEndAt - now) % 1000;
+    } else if (settings.mode === 'countdown' && runtime.cdRunning) {
+      timerWait = (runtime.cdEndAt - now) % 1000;
+    } else if (settings.mode === 'stopwatch' && runtime.swRunning) {
+      timerWait = 1000 - ((now - runtime.swStartedAt) % 1000);
+    }
+    if (timerWait > 0) wait = Math.min(wait, timerWait);
+    return wait + 5; // land just after the boundary
+  }
+
+  function scheduleTick() {
+    clearTimeout(tickTimer);
+    tickTimer = setTimeout(tick, msUntilNextTick());
+  }
+
+  function tick() {
+    const sec = new Date().getSeconds();
+    if (sec !== runtime.lastSecond) {
+      runtime.lastSecond = sec;
+      if (settings.showColons) {
+        dom.flipClock.classList.add('pulse-colons');
+        dom.flipClock.querySelectorAll('.sep-dot').forEach((d) => d.classList.toggle('dim', sec % 2 === 1));
       }
-      syncClockDisplay(false);
-      updateWorldGrowthBar();
-    }, 60);
+    }
+    syncClockDisplay(false);
+    updateWorldGrowthBar();
+    scheduleTick();
   }
 
   function registerServiceWorker() {
@@ -4759,7 +4868,7 @@
     applyAllSettings();
     bindEvents();
     syncClockDisplay(true);
-    startTickLoop();
+    scheduleTick();
     revealChrome();
     registerServiceWorker();
     // Keep screen awake automatically while clock is open (toggleable via Wake Lock icon)
