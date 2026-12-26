@@ -3970,6 +3970,9 @@
     body.dataset.orient = mode;
     saveSettings();
 
+    if (androidApp) {
+      try { androidApp.setOrientation(mode); } catch {}
+    }
     if (screen.orientation) {
       if (mode === 'horizontal' && screen.orientation.lock) {
         screen.orientation.lock('landscape').catch(() => {});
@@ -4074,6 +4077,8 @@
   // Set only inside the Windows (Tauri) app, where HTML fullscreen fills just the
   // web view and window.close() is ignored, so the native window is driven directly.
   const desktopWindow = window.__TAURI__?.window.getCurrentWindow() ?? null;
+  // Set only inside the Android (Turtle APK) WebView wrapper.
+  const androidApp = window.TurtleAndroid ?? null;
 
   function syncFullscreenState() {
     const nativeFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
@@ -4190,9 +4195,22 @@
     dom.quitScreen.classList.remove('hidden');
 
     // Attempt to close window (succeeds for PWAs/launched windows; regular tabs show quitScreen)
+    if (androidApp) {
+      try { androidApp.exitApp(); return; } catch {}
+    }
     if (desktopWindow) desktopWindow.destroy().catch(() => {});
     else try { window.close(); } catch {}
   }
+
+  window.__turtleBack = () => {
+    if (runtime.exitModalOpen) { continueFocus(); return true; }
+    if (!dom.quitScreen.classList.contains('hidden')) return false;
+    if (runtime.drawerOpen) { closeDrawer(); return true; }
+    if (!dom.presetsPopover.classList.contains('hidden')) { closePresets(); return true; }
+    if (runtime.locked) { toggleZenLock(false); return true; }
+    openExitModal('back');
+    return true;
+  };
 
   function resumeFromQuitScreen() {
     runtime.quittingIntentionally = false;

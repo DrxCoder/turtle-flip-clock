@@ -1,0 +1,143 @@
+name: Build Turtle Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'index.html'
+      - 'styles.css'
+      - 'app.js'
+      - 'manifest.json'
+      - 'icon.svg'
+      - 'icon-180.png'
+      - 'icon-192.png'
+      - 'icon-512.png'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Locate Android SDK tools
+        id: sdk
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "SDK=$SDK"
+
+          BT_DIR=$(ls -d "$SDK"/build-tools/34.* "$SDK"/build-tools/35.* "$SDK"/build-tools/* 2>/dev/null | head -n1)
+          if [ -z "$BT_DIR" ]; then
+            echo "Installing build-tools;34.0.0..."
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" > /dev/null
+            BT_DIR="$SDK/build-tools/34.0.0"
+          fi
+
+          ANDROID_JAR=$(ls "$SDK"/platforms/android-34/android.jar "$SDK"/platforms/android-35/android.jar "$SDK"/platforms/android-*/android.jar 2>/dev/null | head -n1)
+          if [ -z "$ANDROID_JAR" ]; then
+            echo "Installing platforms;android-34..."
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" > /dev/null
+            ANDROID_JAR="$SDK/platforms/android-34/android.jar"
+          fi
+
+          echo "bt_dir=$BT_DIR" >> "$GITHUB_OUTPUT"
+          echo "android_jar=$ANDROID_JAR" >> "$GITHUB_OUTPUT"
+          echo "Using build-tools: $BT_DIR"
+          echo "Using android.jar: $ANDROID_JAR"
+
+      - name: Bundle offline web assets
+        run: |
+          mkdir -p build/assets/www build/gen build/classes build/dex
+          cp index.html styles.css app.js manifest.json icon.svg icon-180.png icon-192.png icon-512.png build/assets/www/
+          sed -i -E 's/(styles\.css|app\.js|manifest\.json|icon\.svg)\?v=[0-9]+/\1/g' build/assets/www/index.html
+          ls -lh build/assets/www/
+
+      - name: Compile and link Android resources
+        run: |
+          BT="${{ steps.sdk.outputs.bt_dir }}"
+          JAR="${{ steps.sdk.outputs.android_jar }}"
+          "$BT/aapt2" compile --dir android/res -o build/compiled_res.zip
+          "$BT/aapt2" link \
+            -o build/unsigned.apk \
+            -I "$JAR" \
+            --manifest android/AndroidManifest.xml \
+            --java build/gen \
+            --auto-add-overlay \
+            -A build/assets \
+            build/compiled_res.zip
+
+      - name: Compile Java sources and dex
+        run: |
+          BT="${{ steps.sdk.outputs.bt_dir }}"
+          JAR="${{ steps.sdk.outputs.android_jar }}"
+          find android/src build/gen -name '*.java' > build/sources.txt
+          cat build/sources.txt
+          javac --release 8 -classpath "$JAR" -d build/classes @build/sources.txt
+          CLASS_FILES=$(find build/classes -name '*.class')
+          "$BT/d8" --min-api 24 --lib "$JAR" --output build/dex $CLASS_FILES
+          zip -u -j build/unsigned.apk build/dex/classes.dex
+
+      - name: Align, sign, and verify Turtle.apk
+        run: |
+          BT="${{ steps.sdk.outputs.bt_dir }}"
+          "$BT/zipalign" -p -f 4 build/unsigned.apk build/aligned.apk
+          keytool -genkeypair \
+            -v \
+            -keystore build/turtle.keystore \
+            -alias turtle \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass turtleflip \
+            -keypass turtleflip \
+            -dname "CN=Turtle, OU=Study Flip Clock, O=DrxCoder, C=US"
+          "$BT/apksigner" sign \
+            --ks build/turtle.keystore \
+            --ks-pass pass:turtleflip \
+            --ks-key-alias turtle \
+            --key-pass pass:turtleflip \
+            --out build/Turtle.apk \
+            build/aligned.apk
+          "$BT/apksigner" verify --verbose build/Turtle.apk
+          ls -lh build/Turtle.apk
+
+      - name: Upload Turtle.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Turtle-APK
+          path: build/Turtle.apk
+
+      - name: Publish Turtle.apk to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.0.0"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" build/Turtle.apk --clobber
+          else
+            gh release create "$TAG" build/Turtle.apk \
+              --title "Turtle v1.0.0 — Android APK & Study Flip Clock" \
+              --notes "Offline-ready **Turtle** full-screen flip clock & study timer for Android.
+
+          ### Direct Download
+          Tap **Turtle.apk** below on your Android phone to download and install. (Android will ask to allow installing unknown apps — normal for APKs shared outside the Play Store.)
+
+          ### Highlights
+          - 100% offline, zero ads, zero network permissions
+          - Full-screen immersive mode with auto screen-awake
+          - White-body, green-shell turtle adaptive icon
+          - Native **Rotate** control & Break-Focus confirmation on Android Back button
+          - All 19 themes (including Sahara Hourglass, Living Grove, Winter Snowfall, Study Buddies & Cyber Grid) and 7 smooth animations"
+          fi
