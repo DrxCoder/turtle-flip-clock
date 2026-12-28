@@ -703,7 +703,15 @@ body::after {
    TOP BAR & BOTTOM DOCK (Auto-Hiding Zen Chrome)
    ============================================================================ */
 .ui-chrome {
-  transition: opacity 450ms ease, transform 450ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 450ms ease, transform 450ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s;
+}
+
+/* Once faded out, stop drawing the blurred bars at all */
+body.chrome-hidden .ui-chrome,
+body.is-fullscreen:not(.fs-ui-visible) .ui-chrome,
+body.locked .ui-chrome {
+  visibility: hidden;
+  transition-delay: 0s, 0s, 450ms;
 }
 
 body.chrome-hidden .ui-chrome,
@@ -768,6 +776,18 @@ body.locked .ui-chrome {
   color: var(--text-sub);
   transition: background 200ms ease, color 200ms ease, transform 120ms ease;
   white-space: nowrap;
+}
+
+/* Timer running behind another mode */
+.pill-btn.is-running:not(.active)::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
 }
 
 .pill-btn:hover {
@@ -1123,18 +1143,6 @@ body.is-fullscreen #fullscreenBtn .icon-fs-exit { display: block; }
   justify-content: center;
   gap: var(--gap-main);
   perspective: 1800px;
-}
-
-/* When seconds are hidden, enlarge the primary HH:MM cards magnificently */
-.flip-clock:not(.show-seconds) {
-  --card-w: calc(clamp(140px, 34vw, 440px) * var(--card-scale));
-  --card-h: calc(var(--card-w) * 1.1);
-}
-
-/* When seconds are shown, balance all 3 groups on screen */
-.flip-clock.show-seconds {
-  --card-w: calc(clamp(96px, 24vw, 330px) * var(--card-scale));
-  --card-h: calc(var(--card-w) * 1.12);
 }
 
 .flip-clock:not(.show-seconds) .unit-sec,
@@ -1638,11 +1646,13 @@ body.is-fullscreen #fullscreenBtn .icon-fs-exit { display: block; }
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
   min-width: 240px;
   max-width: calc(100vw - 32px);
+  max-height: calc(var(--vh) * 100 - 96px);
+  overflow-y: auto;
 }
 
 .preset-list {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -1698,8 +1708,11 @@ body.is-fullscreen #fullscreenBtn .icon-fs-exit { display: block; }
 
 .toast {
   position: fixed;
-  top: max(14px, env(safe-area-inset-top));
+  top: calc(var(--bar-top) + env(safe-area-inset-top, 0px));
   left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  text-align: center;
   transform: translateX(-50%) translateY(-8px);
   z-index: 70;
   padding: 7px 15px;
@@ -1713,7 +1726,6 @@ body.is-fullscreen #fullscreenBtn .icon-fs-exit { display: block; }
   opacity: 0;
   pointer-events: none;
   transition: opacity 220ms ease, transform 220ms ease;
-  white-space: nowrap;
 }
 
 /* Live World Growth / Sand Saturation Bar */
@@ -1947,13 +1959,16 @@ body.is-fullscreen #fullscreenBtn .icon-fs-exit { display: block; }
   backdrop-filter: blur(26px);
   -webkit-backdrop-filter: blur(26px);
   transform: translateX(100%);
-  transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+  visibility: hidden; /* keeps the closed panel out of keyboard order */
+  transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s 340ms;
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
   box-shadow: -20px 0 60px rgba(0, 0, 0, 0.45);
 }
 
 .settings-drawer.open {
+  visibility: visible;
+  transition-delay: 0s;
   transform: translateX(0);
 }
 
@@ -2043,7 +2058,7 @@ body.is-fullscreen #fullscreenBtn .icon-fs-exit { display: block; }
 /* Focus World Theme Cards (Study Tab) */
 .focus-world-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -2105,7 +2120,7 @@ body.is-fullscreen #fullscreenBtn .icon-fs-exit { display: block; }
 /* Theme Swatches Grid */
 .theme-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -2194,7 +2209,7 @@ body.is-fullscreen #fullscreenBtn .icon-fs-exit { display: block; }
 /* Animation Cards */
 .anim-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -2353,7 +2368,7 @@ body.is-fullscreen #fullscreenBtn .icon-fs-exit { display: block; }
 /* Steppers */
 .stepper-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -2397,7 +2412,7 @@ body.is-fullscreen #fullscreenBtn .icon-fs-exit { display: block; }
 
 .custom-cd-row {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
   gap: 8px;
   align-items: center;
 }
@@ -2454,7 +2469,7 @@ body.is-fullscreen #fullscreenBtn .icon-fs-exit { display: block; }
 
 .shortcuts-list {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px 10px;
   font-size: 12px;
   color: var(--text-sub);
@@ -2475,141 +2490,83 @@ body.is-fullscreen #fullscreenBtn .icon-fs-exit { display: block; }
 }
 
 /* ============================================================================
-   RESPONSIVE: PC FULLSCREEN (60%+), PHONE VERTICAL, ROTATE & EXIT MODAL
+   RESPONSIVE LAYOUT (phone, tablet, resizable desktop window)
+
+   The bars and text lines reserve their space first (--bar-top, --bar-bottom,
+   --meta-h); the cards are then sized to fit whatever is left, so nothing
+   overlaps at any size. Media queries only change those reservations.
    ============================================================================ */
-
-/* PC / Desktop / Widescreen: bold oversized clock covering 60%+ of viewport */
-@media (min-width: 769px) {
-  .flip-clock:not(.show-seconds) {
-    --card-h: calc(min(66dvh, 43vw) * var(--card-scale));
-    --card-w: calc(min(37vw, var(--card-h) * 0.92) * 1);
-    --digit-size: calc(var(--card-h) * 0.60);
-  }
-
-  .flip-clock.show-seconds {
-    --card-h: calc(min(60dvh, 33vw) * var(--card-scale));
-    --card-w: calc(min(28vw, var(--card-h) * 0.9) * 1);
-    --digit-size: calc(var(--card-h) * 0.58);
-  }
-
-  body.is-fullscreen .flip-clock:not(.show-seconds) {
-    --card-h: calc(min(74dvh, 46vw) * var(--card-scale));
-    --card-w: calc(min(40vw, var(--card-h) * 0.94) * 1);
-    --digit-size: calc(var(--card-h) * 0.62);
-  }
-
-  body.is-fullscreen .flip-clock.show-seconds {
-    --card-h: calc(min(68dvh, 36vw) * var(--card-scale));
-    --card-w: calc(min(31vw, var(--card-h) * 0.92) * 1);
-    --digit-size: calc(var(--card-h) * 0.60);
-  }
+:root {
+  --vh: 1vh;
+  --bar-top: 62px;
+  --bar-bottom: 74px;
+  --side-pad: 16px;
+  --meta-gap: 14px;
+  --meta-h: 72px;      /* date line + pomodoro dots + intention line */
+  --growth-h: 0px;     /* extra line used by the focus worlds */
 }
 
-/* Portrait phones & forced vertical orientation: giant stacked HH top / MM bottom */
-@media (max-width: 720px) and (orientation: portrait) {
-  body:not([data-orient="horizontal"]).stack-portrait .flip-clock {
-    flex-direction: column;
-    gap: clamp(10px, 2.2dvh, 22px);
-    --card-w: calc(min(88vw, 480px) * var(--card-scale));
-    --card-h: calc(min(40dvh, var(--card-w) * 1.02));
-    --digit-size: calc(var(--card-h) * 0.72);
-  }
-
-  body:not([data-orient="horizontal"]).stack-portrait .flip-clock:not(.show-seconds) {
-    --card-w: calc(min(90vw, 500px) * var(--card-scale));
-    --card-h: calc(min(41dvh, var(--card-w) * 1.04));
-    --digit-size: calc(var(--card-h) * 0.72);
-  }
-
-  body:not([data-orient="horizontal"]).stack-portrait .flip-clock.show-seconds {
-    --card-w: calc(min(84vw, 440px) * var(--card-scale));
-    --card-h: calc(min(31dvh, var(--card-w) * 0.94));
-    --digit-size: calc(var(--card-h) * 0.7);
-  }
-
-  body:not([data-orient="horizontal"]).stack-portrait .flip-clock .flip-sep {
-    display: none;
-  }
-
-  body:not([data-orient="horizontal"]).stack-portrait .flip-clock.show-seconds .unit-sec {
-    align-self: center;
-  }
-
-  body:not([data-orient="horizontal"]).stack-portrait .flip-clock.show-seconds .card-sec {
-    --sec-ratio: 0.56;
-    width: calc(var(--card-w) * var(--sec-ratio));
-    height: calc(var(--card-h) * 0.58);
-  }
-
-  body:not([data-orient="horizontal"]).stack-portrait .flip-clock.show-seconds .card-sec .digit-text {
-    font-size: calc(var(--digit-size) * 0.6);
-  }
-
-  /* Non-stacked narrow portrait fallback */
-  body:not([data-orient="horizontal"]):not(.stack-portrait) .flip-clock:not(.show-seconds) {
-    --card-w: calc(44vw * var(--card-scale));
-    --card-h: calc(var(--card-w) * 1.18);
-    --digit-size: calc(var(--card-h) * 0.64);
-  }
-
-  body:not([data-orient="horizontal"]):not(.stack-portrait) .flip-clock.show-seconds {
-    --card-w: calc(30vw * var(--card-scale));
-    --card-h: calc(var(--card-w) * 1.18);
-    --digit-size: calc(var(--card-h) * 0.62);
-  }
-
-  .top-bar {
-    flex-wrap: nowrap;
-    gap: 5px;
-  }
-
-  .pill-btn {
-    padding: 6px 8px;
-    font-size: 11px;
-  }
-
-  .icon-btn {
-    width: 32px;
-    height: 32px;
-  }
-
-  .dock-hide-sm,
-  .dock-hide-xs {
-    display: none !important;
-  }
-
-  .bottom-dock {
-    padding: 5px 6px;
-    gap: 4px;
-  }
-
-  .dock-chip-btn {
-    padding: 0 9px;
-    font-size: 11.5px;
-  }
-
-  .dock-primary-btn {
-    padding: 0 12px;
-    font-size: 12px;
-  }
+@supports (height: 1dvh) {
+  :root { --vh: 1dvh; }
 }
 
-/* Explicit Vertical mode (works even on PC / landscape) */
-body[data-orient="vertical"] .clock-wrapper {
-  gap: 12px;
+[data-theme="sahara"],
+[data-theme="grove"] {
+  --growth-h: 58px;
 }
 
+/* Bars are hidden in fullscreen, so the clock may use their space */
+body.is-fullscreen {
+  --bar-top: 12px;
+  --bar-bottom: 12px;
+}
+
+.stage {
+  --inset-top: calc(var(--bar-top) + env(safe-area-inset-top, 0px));
+  --inset-bottom: calc(var(--bar-bottom) + env(safe-area-inset-bottom, 0px));
+  --inset-left: calc(var(--side-pad) + env(safe-area-inset-left, 0px));
+  --inset-right: calc(var(--side-pad) + env(safe-area-inset-right, 0px));
+  --text-h: calc(var(--meta-h) + var(--growth-h) + var(--meta-gap) * 2);
+  --fit-w: calc(100vw - var(--inset-left) - var(--inset-right));
+  --fit-h: calc(var(--vh) * 100 - var(--inset-top) - var(--inset-bottom) - var(--text-h));
+  padding: var(--inset-top) var(--inset-right) var(--inset-bottom) var(--inset-left);
+}
+
+.clock-wrapper {
+  gap: var(--meta-gap);
+  flex-shrink: 0;
+}
+
+/* Side by side: --row-units is the row's total width measured in card widths */
+.flip-clock {
+  --row-units: 2.3;
+  --fill: min(1, 0.92 * var(--card-scale));
+  --card-h: calc(min(var(--fit-h), var(--fit-w) / var(--row-units) * 1.1) * var(--fill));
+  --card-w: calc(var(--card-h) / 1.1);
+  --card-radius: calc(var(--card-w) * 0.088);
+  --digit-size: calc(var(--card-h) * 0.62);
+  --hinge-h: max(2px, calc(var(--card-h) * 0.014));
+  --gap-main: calc(var(--card-w) * 0.085);
+}
+
+.flip-clock.show-seconds {
+  --row-units: 3.25;
+}
+
+/* Stacked: tall screens in auto mode, or any screen in Vertical mode.
+   --stack-units is the column's total height measured in card heights. */
 body[data-orient="vertical"] .flip-clock {
+  --stack-units: 2;
+  --stack-gap: clamp(6px, calc(var(--vh) * 1.6), 20px);
   flex-direction: column;
-  gap: clamp(10px, 2dvh, 20px);
-  --card-w: calc(min(84vw, 440px) * var(--card-scale));
-  --card-h: calc(min(33dvh, var(--card-w) * 0.92));
-  --digit-size: calc(var(--card-h) * 0.68);
+  gap: var(--stack-gap);
+  --card-h: calc(min((var(--fit-h) - var(--stack-gap) * 2) / var(--stack-units), var(--fit-w)) * var(--fill));
+  --card-w: min(var(--fit-w), calc(var(--card-h) * 1.35));
+  --digit-size: min(calc(var(--card-h) * 0.74), calc(var(--card-w) * 0.72));
 }
 
 body[data-orient="vertical"] .flip-clock.show-seconds {
-  --card-h: calc(min(26dvh, var(--card-w) * 0.86));
-  --digit-size: calc(var(--card-h) * 0.66);
+  --stack-units: 2.58;
 }
 
 body[data-orient="vertical"] .flip-clock .flip-sep {
@@ -2621,75 +2578,240 @@ body[data-orient="vertical"] .flip-clock.show-seconds .unit-sec {
 }
 
 body[data-orient="vertical"] .flip-clock.show-seconds .card-sec {
-  --sec-ratio: 0.56;
-  width: calc(var(--card-w) * var(--sec-ratio));
-  height: calc(var(--card-h) * 0.58);
+  --sec-ratio: 0.58;
 }
 
-body[data-orient="vertical"] .flip-clock.show-seconds .card-sec .digit-text {
-  font-size: calc(var(--digit-size) * 0.6);
+@media (max-aspect-ratio: 4/5) {
+  body[data-orient="auto"].stack-portrait .flip-clock {
+    --stack-units: 2;
+    --stack-gap: clamp(6px, calc(var(--vh) * 1.6), 20px);
+    flex-direction: column;
+    gap: var(--stack-gap);
+    --card-h: calc(min((var(--fit-h) - var(--stack-gap) * 2) / var(--stack-units), var(--fit-w)) * var(--fill));
+    --card-w: min(var(--fit-w), calc(var(--card-h) * 1.35));
+    --digit-size: min(calc(var(--card-h) * 0.74), calc(var(--card-w) * 0.72));
+  }
+
+  body[data-orient="auto"].stack-portrait .flip-clock.show-seconds {
+    --stack-units: 2.58;
+  }
+
+  body[data-orient="auto"].stack-portrait .flip-clock .flip-sep {
+    display: none;
+  }
+
+  body[data-orient="auto"].stack-portrait .flip-clock.show-seconds .unit-sec {
+    align-self: center;
+  }
+
+  body[data-orient="auto"].stack-portrait .flip-clock.show-seconds .card-sec {
+    --sec-ratio: 0.58;
+  }
 }
 
-/* CSS 90° Horizontal rotation fallback for portrait phones with OS rotation lock */
+/* Horizontal mode on a portrait screen the OS will not rotate: the clock is
+   turned 90 degrees, so its width runs along the screen's height. */
 body.css-rotated .stage {
   overflow: hidden;
+  --fit-w: calc(var(--vh) * 100 - var(--inset-top) - var(--inset-bottom));
+  --fit-h: calc(100vw - var(--inset-left) - var(--inset-right) - var(--text-h));
 }
 
 body.css-rotated .clock-wrapper {
   transform: rotate(90deg);
-  width: 100dvh;
-  height: 100vw;
-  max-width: none;
-  gap: clamp(10px, 2vw, 20px);
+  width: var(--fit-w);
 }
 
-body.css-rotated .flip-clock {
-  flex-direction: row !important;
-  gap: clamp(10px, 2.5dvh, 24px);
-}
-
-body.css-rotated .flip-clock .flip-sep {
-  display: flex !important;
-}
-
-body.css-rotated .flip-clock:not(.show-seconds) {
-  --card-h: calc(min(70vw, 44dvh) * var(--card-scale));
-  --card-w: calc(min(40dvh, var(--card-h) * 0.94));
-  --digit-size: calc(var(--card-h) * 0.66);
-}
-
-body.css-rotated .flip-clock.show-seconds {
-  --card-h: calc(min(64vw, 35dvh) * var(--card-scale));
-  --card-w: calc(min(29dvh, var(--card-h) * 0.92));
-  --digit-size: calc(var(--card-h) * 0.64);
-}
-
-/* Short landscape screens (phones rotated sideways!) */
-@media (max-height: 540px) and (orientation: landscape) {
-  .flip-clock:not(.show-seconds) {
-    --card-h: calc(min(74dvh, 45vw) * var(--card-scale));
-    --card-w: calc(min(40vw, var(--card-h) * 0.96));
-    --digit-size: calc(var(--card-h) * 0.66);
-  }
-
-  .flip-clock.show-seconds {
-    --card-h: calc(min(68dvh, 36vw) * var(--card-scale));
-    --card-w: calc(min(30vw, var(--card-h) * 0.94));
-    --digit-size: calc(var(--card-h) * 0.64);
-  }
-
-  .clock-wrapper {
-    gap: 8px;
-  }
-
-  .dock-hide-sm {
-    display: none !important;
-  }
-}
-
+/* Bars: drop secondary items as the width shrinks */
 @media (max-width: 780px) {
   .dock-hide-sm {
     display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  /* While timer controls are showing, themes and seconds stay in Settings */
+  #timerControls:not(.hidden) ~ .dock-divider,
+  #timerControls:not(.hidden) ~ .dock-quick {
+    display: none;
+  }
+
+  .pill-btn {
+    padding: 7px 10px;
+    font-size: 12px;
+  }
+
+  .top-bar {
+    gap: 6px;
+  }
+
+  .top-right {
+    gap: 3px;
+  }
+
+  .finale-banner {
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    text-align: center;
+  }
+}
+
+@media (max-width: 480px) {
+  .dock-hide-xs {
+    display: none;
+  }
+
+  .drawer-header,
+  .drawer-body {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .drawer-tabs {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+/* Narrow: modes on one row, icons on the next */
+@media (max-width: 560px), (max-width: 640px) and (orientation: portrait) {
+  :root {
+    --bar-top: 112px;
+    --side-pad: 12px;
+    --meta-gap: 10px;
+  }
+
+  .top-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .mode-pills {
+    display: flex;
+  }
+
+  .pill-btn {
+    flex: 1;
+    min-height: 36px;
+    padding: 0 4px;
+  }
+
+  .top-right {
+    display: flex;
+    justify-content: space-between;
+  }
+}
+
+/* Short: sideways phones and squat windows. The date stays; the intention
+   line and dots give their room to the cards. */
+@media (max-height: 540px) and (orientation: landscape) {
+  :root {
+    --bar-top: 52px;
+    --bar-bottom: 60px;
+    --meta-gap: 6px;
+    --meta-h: 24px;
+  }
+
+  .top-bar {
+    top: max(6px, env(safe-area-inset-top));
+  }
+
+  .bottom-dock {
+    bottom: max(6px, env(safe-area-inset-bottom));
+  }
+
+  #pomoDots,
+  #intentionBtn,
+  .dock-hide-sm {
+    display: none;
+  }
+
+  .meta-below {
+    min-height: 0;
+  }
+
+  .drawer-header {
+    padding-top: 10px;
+    padding-bottom: 8px;
+  }
+
+  .exit-modal {
+    padding: 16px 20px;
+  }
+
+  .modal-icon {
+    display: none;
+  }
+
+  .modal-sub {
+    margin: 6px 0 14px;
+  }
+
+  .modal-actions {
+    flex-direction: row;
+  }
+}
+
+/* Finger-sized controls on touch screens */
+@media (pointer: coarse) {
+  .icon-btn,
+  .dock-icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .dock-primary-btn,
+  .dock-chip-btn {
+    height: 40px;
+  }
+
+  .pill-btn {
+    min-height: 36px;
+  }
+
+  .stepper button {
+    width: 38px;
+    height: 38px;
+  }
+
+  .choice-chip {
+    padding: 10px 14px;
+  }
+
+  .range-input {
+    margin: 10px 0;
+    touch-action: pan-y;
+  }
+
+  .range-input::-webkit-slider-thumb {
+    width: 26px;
+    height: 26px;
+  }
+
+  /* Barely visible 2.5px blur, but costly to redraw on every flip */
+  html[data-theme] .flip-card {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  /* Edit the goal at the top of the clock, clear of the on-screen keyboard */
+  .intention-input {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 30;
+    font-size: 16px;
+    background: var(--drawer-bg);
+  }
+}
+
+@media (pointer: coarse) and (max-width: 640px) {
+  .icon-btn {
+    width: 38px;
+    height: 38px;
   }
 }
 
@@ -2789,6 +2911,11 @@ body.css-rotated .flip-clock.show-seconds {
 
 .modal-btn-primary:hover {
   filter: brightness(1.08);
+}
+
+.modal-btn-plain {
+  background: rgba(128, 128, 128, 0.18);
+  color: var(--text-main);
 }
 
 .modal-btn-quit {

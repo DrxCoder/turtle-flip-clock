@@ -1,4 +1,4 @@
-const CACHE_NAME = 'turtle-v25';
+const CACHE_NAME = 'turtle-v27';
 const ASSETS = [
   './',
   './index.html',

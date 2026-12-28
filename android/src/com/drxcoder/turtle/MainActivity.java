@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.pm.ActivityInfo;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -18,6 +19,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
 /**
  * Minimal offline-first native shell for Turtle — Study Flip Clock.
@@ -41,7 +43,6 @@ public class MainActivity extends Activity {
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         webView.setVerticalScrollBarEnabled(false);
         webView.setHorizontalScrollBarEnabled(false);
-        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -70,7 +71,11 @@ public class MainActivity extends Activity {
 
         webView.addJavascriptInterface(new TurtleBridge(), "TurtleAndroid");
 
-        setContentView(webView);
+        FrameLayout container = new FrameLayout(this);
+        container.setBackgroundColor(Color.parseColor("#0D1712"));
+        container.addView(webView);
+        setContentView(container);
+        keepContentAboveKeyboard(container);
         applyImmersiveMode();
 
         if (savedInstanceState == null) {
@@ -78,6 +83,20 @@ public class MainActivity extends Activity {
         } else {
             webView.restoreState(savedInstanceState);
         }
+    }
+
+    /** Edge-to-edge windows are not resized for the keyboard on Android 11+, so shrink the page here. */
+    private void keepContentAboveKeyboard(View container) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        container.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
+                view.setPadding(0, 0, 0, insets.getInsets(WindowInsets.Type.ime()).bottom);
+                return new WindowInsets.Builder(insets)
+                    .setInsets(WindowInsets.Type.ime(), Insets.NONE)
+                    .build();
+            }
+        });
     }
 
     @Override

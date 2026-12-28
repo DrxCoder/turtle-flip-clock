@@ -168,6 +168,7 @@
     pseudoFullscreen: false,
     wakeLock: null,
     wakeLockWanted: false,
+    wakeLockPending: false,
     lastDisplayed: { a: '', b: '', c: '' },
     colonToggle: false,
     lastSecond: -1,
@@ -180,6 +181,35 @@
     finaleStartMs: 0,
     finaleActive: false,
   };
+
+  const TIMERS_KEY = 'flipfocus_timers_v1';
+  const SAVED_TIMER_FIELDS = [
+    'pomoPhase', 'pomoRound', 'pomoRemainingMs', 'pomoTotalMs', 'pomoRunning', 'pomoEndAt', 'pomoLoggedCurrentPhase',
+    'cdRemainingMs', 'cdRunning', 'cdEndAt', 'swElapsedMs', 'swRunning', 'swStartedAt',
+  ];
+
+  function saveTimers() {
+    const saved = { savedAt: Date.now() };
+    SAVED_TIMER_FIELDS.forEach((k) => { saved[k] = runtime[k]; });
+    try { localStorage.setItem(TIMERS_KEY, JSON.stringify(saved)); } catch {}
+  }
+
+  function restoreTimers() {
+    const saved = loadJSON(TIMERS_KEY, {});
+    if (!saved || !saved.savedAt) return;
+    SAVED_TIMER_FIELDS.forEach((k) => {
+      if (typeof saved[k] === typeof runtime[k]) runtime[k] = saved[k];
+    });
+    // Left running and forgotten: pause where it was instead of counting the whole absence
+    if (Date.now() - saved.savedAt > 12 * 3600 * 1000) {
+      if (runtime.pomoRunning) runtime.pomoRemainingMs = Math.max(1000, runtime.pomoEndAt - saved.savedAt);
+      if (runtime.cdRunning) runtime.cdRemainingMs = Math.max(1000, runtime.cdEndAt - saved.savedAt);
+      if (runtime.swRunning) runtime.swElapsedMs = Math.max(0, saved.savedAt - runtime.swStartedAt);
+      runtime.pomoRunning = runtime.cdRunning = runtime.swRunning = false;
+    }
+  }
+
+  const isAnyTimerRunning = () => runtime.pomoRunning || runtime.cdRunning || runtime.swRunning;
 
   /* ---------- DOM References ---------- */
   const $ = (id) => document.getElementById(id);
@@ -236,6 +266,7 @@
     exitModalSub: $('exitModalSub'),
     continueFocusBtn: $('continueFocusBtn'),
     confirmQuitBtn: $('confirmQuitBtn'),
+    leaveFsBtn: $('leaveFsBtn'),
     quitScreen: $('quitScreen'),
     quitScreenSub: $('quitScreenSub'),
     resumeAppBtn: $('resumeAppBtn'),
@@ -324,6 +355,7 @@
   }
 
   function formatMins(sec) {
+    if (sec > 0 && sec < 60) return `${Math.floor(sec)}s`;
     const m = Math.floor(sec / 60);
     if (m < 60) return `${m}m`;
     const h = Math.floor(m / 60);
@@ -446,9 +478,9 @@
     setTimeout(() => flipCardTo(dom.cardB, fakeB, true), 90);
     setTimeout(() => flipCardTo(dom.cardC, fakeC, true), 180);
     setTimeout(() => {
-      flipCardTo(dom.cardA, a, false);
-      flipCardTo(dom.cardB, b, false);
-      flipCardTo(dom.cardC, c, false);
+      flipCardTo(dom.cardA, runtime.lastDisplayed.a, false);
+      flipCardTo(dom.cardB, runtime.lastDisplayed.b, false);
+      flipCardTo(dom.cardC, runtime.lastDisplayed.c, false);
     }, Math.max(650, settings.speed + 240));
   }
 
@@ -541,26 +573,33 @@
     }
 
     function stopAmbient() {
-      ambNodes.forEach((n) => {
-        try { n.stop && n.stop(); } catch {}
-        try { n.disconnect && n.disconnect(); } catch {}
-      });
+      const nodes = ambNodes;
+      const gain = ambGain;
       ambNodes = [];
-      if (ambGain) {
-        try { ambGain.disconnect(); } catch {}
-        ambGain = null;
-      }
+      ambGain = null;
       currentAmb = 'off';
+      if (!gain) return;
+      gain.gain.cancelScheduledValues(ctx.currentTime);
+      gain.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
+      setTimeout(() => {
+        nodes.forEach((n) => {
+          try { n.stop && n.stop(); } catch {}
+          try { n.disconnect(); } catch {}
+        });
+        gain.disconnect();
+      }, 300);
     }
 
     function createNoiseBuffer(ac, type) {
       const len = ac.sampleRate * 4;
+      const fade = Math.floor(ac.sampleRate * 0.1);
+      const total = len + fade;
       const buf = ac.createBuffer(2, len, ac.sampleRate);
       for (let ch = 0; ch < 2; ch++) {
-        const out = buf.getChannelData(ch);
+        const out = new Float32Array(total);
         if (type === 'brown') {
           let last = 0;
-          for (let i = 0; i < len; i++) {
+          for (let i = 0; i < total; i++) {
             const white = Math.random() * 2 - 1;
             out[i] = (last + 0.02 * white) / 1.02;
             last = out[i];
@@ -569,7 +608,7 @@
         } else {
           // Pink noise (Paul Kellet's refined filter)
           let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-          for (let i = 0; i < len; i++) {
+          for (let i = 0; i < total; i++) {
             const w = Math.random() * 2 - 1;
             b0 = 0.99886 * b0 + w * 0.0555179;
             b1 = 0.99332 * b1 + w * 0.0750759;
@@ -581,6 +620,12 @@
             b6 = w * 0.115926;
           }
         }
+        // Blend the extra tail into the start so the loop point is inaudible
+        for (let i = 0; i < fade; i++) {
+          const k = i / fade;
+          out[i] = out[i] * Math.sqrt(k) + out[len + i] * Math.sqrt(1 - k);
+        }
+        buf.copyToChannel(out.subarray(0, len), ch);
       }
       return buf;
     }
@@ -3312,7 +3357,7 @@
       dom.progressFill.style.width = `${pct}%`;
       dom.progressTrack.classList.toggle('visible', settings.showProgress);
       const phaseText = runtime.pomoPhase === 'focus' ? 'FOCUS' : runtime.pomoPhase === 'short' ? 'SHORT BREAK' : 'LONG BREAK';
-      document.title = `${pad2(mins)}:${pad2(secs)} · ${phaseText} — Turtle`;
+      document.title = `${hrs > 0 ? pad2(hrs) + ':' : ''}${pad2(mins)}:${pad2(secs)} · ${phaseText} — Turtle`;
       return;
     }
 
@@ -3320,19 +3365,15 @@
       if (runtime.cdRunning) {
         const rem = Math.max(0, runtime.cdEndAt - Date.now());
         runtime.cdRemainingMs = rem;
-        if (rem <= 0) {
-          runtime.cdRunning = false;
-          updatePlayButton();
-          audioEngine.playChime();
-          showToast('Timer complete!');
-        }
+        if (rem <= 0) handleCountdownComplete();
       }
       const totalSec = Math.ceil(runtime.cdRemainingMs / 1000);
       const hrs = Math.floor(totalSec / 3600);
       const mins = Math.floor((totalSec % 3600) / 60);
       const secs = totalSec % 60;
       dom.ampmBadge.classList.add('hidden');
-      if (hrs > 0 || settings.cdTotalSec >= 3600) {
+      // With seconds hidden, the last hour switches to MIN : SEC so the end stays visible
+      if (hrs > 0 || (settings.cdTotalSec >= 3600 && settings.showSeconds)) {
         dom.flipClock.classList.toggle('show-seconds', settings.showSeconds);
         dom.subLabelA.textContent = 'HR';
         dom.subLabelB.textContent = 'MIN';
@@ -3375,7 +3416,7 @@
     const isSand = type === 'sand';
     dom.finaleKicker.textContent = 'FOCUS COMPLETE';
     dom.finaleTitle.textContent = isSand ? 'Golden Sunset Dunes' : 'Forest Flowers & Sunset';
-    dom.finaleBreakBtn.classList.toggle('hidden', settings.mode !== 'pomodoro');
+    dom.finaleBreakBtn.classList.toggle('hidden', !isFinaleWaiting());
     dom.finaleBanner.classList.remove('hidden');
     clearTimeout(hideTimer);
     body.classList.remove('chrome-hidden');
@@ -3387,6 +3428,21 @@
     runtime.finaleType = null;
     if (dom.finaleBanner) dom.finaleBanner.classList.add('hidden');
     updateWorldGrowthBar();
+  }
+
+  function handleCountdownComplete() {
+    runtime.cdRemainingMs = 0;
+    runtime.cdRunning = false;
+    updatePlayButton();
+    audioEngine.playChime();
+    showToast('Timer complete!', 6000);
+  }
+
+  // Timers keep going while another mode is on screen
+  function finishBackgroundTimers() {
+    const now = Date.now();
+    if (settings.mode !== 'pomodoro' && runtime.pomoRunning && now >= runtime.pomoEndAt) handlePomoComplete();
+    if (settings.mode !== 'countdown' && runtime.cdRunning && now >= runtime.cdEndAt) handleCountdownComplete();
   }
 
   function handlePomoComplete() {
@@ -3404,25 +3460,40 @@
       runtime.pomoRemainingMs = 0;
       updatePlayButton();
       triggerWorldFinale(settings.theme === 'sahara' ? 'sand' : 'ecosystem');
+      syncClockDisplay(false);
+      if (settings.autoBreak) {
+        setTimeout(() => { if (isFinaleWaiting()) dom.finaleBreakBtn.click(); }, 8000);
+      }
       return;
     }
 
     advancePomoPhase(false);
     if ((runtime.pomoPhase === 'focus' && settings.autoFocus) || (runtime.pomoPhase !== 'focus' && settings.autoBreak)) {
-      startPauseTimer();
+      startPauseTimer('pomodoro');
     }
   }
 
+  // True only after a real session ends, not when the finale is previewed from Settings
+  const isFinaleWaiting = () => runtime.finaleActive && runtime.pomoRemainingMs <= 0;
+
+  function dismissFinale() {
+    const sessionEnded = isFinaleWaiting();
+    clearWorldFinale();
+    if (sessionEnded) advancePomoPhase(false);
+  }
+
   function advancePomoPhase(isSkip = false) {
+    if (runtime.finaleActive) clearWorldFinale();
+    const toastMs = isSkip ? 1800 : 5000;
     if (runtime.pomoPhase === 'focus') {
       if (runtime.pomoRound >= settings.rounds) {
         runtime.pomoPhase = 'long';
         runtime.pomoTotalMs = settings.longMin * 60 * 1000;
-        showToast(isSkip ? 'Skipped to Long Break' : 'Round complete — take a Long Break!');
+        showToast(isSkip ? 'Skipped to Long Break' : 'Round complete — take a Long Break!', toastMs);
       } else {
         runtime.pomoPhase = 'short';
         runtime.pomoTotalMs = settings.shortMin * 60 * 1000;
-        showToast(isSkip ? 'Skipped to Short Break' : 'Focus done — take a Short Break!');
+        showToast(isSkip ? 'Skipped to Short Break' : 'Focus done — take a Short Break!', toastMs);
       }
     } else {
       if (runtime.pomoPhase === 'long') {
@@ -3432,7 +3503,7 @@
       }
       runtime.pomoPhase = 'focus';
       runtime.pomoTotalMs = settings.focusMin * 60 * 1000;
-      showToast(isSkip ? 'Skipped to Focus' : 'Break over — ready to focus!');
+      showToast(isSkip ? 'Skipped to Focus' : 'Break over — ready to focus!', toastMs);
     }
     runtime.pomoRemainingMs = runtime.pomoTotalMs;
     runtime.pomoLoggedCurrentPhase = 0;
@@ -3441,9 +3512,8 @@
     syncClockDisplay(false);
   }
 
-  function startPauseTimer() {
+  function startPauseTimer(m = settings.mode) {
     audioEngine.unlock();
-    const m = settings.mode;
     if (m === 'clock') return;
 
     if (m === 'pomodoro') {
@@ -3470,12 +3540,7 @@
       }
     } else if (m === 'stopwatch') {
       if (runtime.swRunning) {
-        const delta = Date.now() - runtime.swStartedAt;
-        // Offer credit to today's focus stats for sessions >= 60s
-        const newSec = Math.floor(delta / 1000) - Math.floor(runtime.swElapsedMs / 1000);
-        if (newSec > 0) recordFocusSeconds(newSec, false);
-        runtime.swElapsedMs = delta;
-        runtime.swRunning = false;
+        stopStopwatch();
       } else {
         runtime.swStartedAt = Date.now() - runtime.swElapsedMs;
         runtime.swRunning = true;
@@ -3483,6 +3548,15 @@
     }
     updatePlayButton();
     syncClockDisplay(false);
+  }
+
+  // Pause the stopwatch and credit the new time to today's focus stats
+  function stopStopwatch() {
+    const elapsed = Date.now() - runtime.swStartedAt;
+    const newSec = Math.floor(elapsed / 1000) - Math.floor(runtime.swElapsedMs / 1000);
+    if (newSec > 0) recordFocusSeconds(newSec, false);
+    runtime.swElapsedMs = elapsed;
+    runtime.swRunning = false;
   }
 
   function resetTimer() {
@@ -3497,7 +3571,7 @@
       runtime.cdRunning = false;
       runtime.cdRemainingMs = settings.cdTotalSec * 1000;
     } else if (m === 'stopwatch') {
-      runtime.swRunning = false;
+      if (runtime.swRunning) stopStopwatch();
       runtime.swElapsedMs = 0;
     }
     updatePlayButton();
@@ -3512,6 +3586,10 @@
       || (settings.mode === 'stopwatch' && runtime.swRunning);
     dom.playPauseBtn.classList.toggle('running', running);
     dom.playPauseLabel.textContent = running ? 'Pause' : 'Start';
+    // A dot on the mode button shows a timer is still running behind another mode
+    const active = { pomodoro: runtime.pomoRunning, countdown: runtime.cdRunning, stopwatch: runtime.swRunning };
+    document.querySelectorAll('.pill-btn').forEach((btn) => btn.classList.toggle('is-running', Boolean(active[btn.dataset.mode])));
+    saveTimers();
     // Start/pause/reset/mode changes move the next second boundary
     scheduleTick();
   }
@@ -3578,6 +3656,7 @@
   }
 
   function setMode(mode) {
+    if (mode !== 'pomodoro' && runtime.finaleActive) dismissFinale();
     const prevMode = settings.mode;
     settings.mode = mode;
 
@@ -3684,13 +3763,7 @@
     const theme = THEMES.find((t) => t.id === themeId) || THEMES[0];
     // Focus-exclusive themes automatically enter Focus mode
     if (FOCUS_ONLY_THEMES.has(theme.id) && settings.mode !== 'pomodoro') {
-      settings.mode = 'pomodoro';
-      document.querySelectorAll('.pill-btn').forEach((btn) => {
-        const active = btn.dataset.mode === 'pomodoro';
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-selected', String(active));
-      });
-      renderModeChrome();
+      setMode('pomodoro');
       showToast(`Focus session — ${theme.name}`);
     }
     if (!FOCUS_ONLY_THEMES.has(theme.id)) {
@@ -3961,8 +4034,12 @@
   function updateCssRotation() {
     const isPhysicallyPortrait = window.innerHeight > window.innerWidth;
     const shouldRotate = settings.orientation === 'horizontal' && isPhysicallyPortrait;
+    if (shouldRotate === body.classList.contains('css-rotated')) return;
+    dom.burnInShift.style.transition = 'none';
     body.classList.toggle('css-rotated', shouldRotate);
     applyBurnInOffset(0, 0);
+    void dom.burnInShift.offsetWidth;
+    dom.burnInShift.style.transition = '';
   }
 
   function applyOrientation(mode, announce = false) {
@@ -4066,9 +4143,20 @@
     }
   }
 
+  function leaveFullscreen() {
+    runtime.wasFullscreen = false; // tells syncFullscreenState this exit was intended
+    if (runtime.pseudoFullscreen) { exitPseudoFullscreen(); return; }
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    if ((document.fullscreenElement || document.webkitFullscreenElement) && exit) {
+      Promise.resolve(exit.call(document)).catch(() => {});
+    }
+  }
+
   function toggleFullscreen() {
     if (!isFullscreenActive()) {
       enterFullscreen();
+    } else if (!isAnyTimerRunning()) {
+      leaveFullscreen();
     } else {
       openExitModal('fullscreen');
     }
@@ -4096,7 +4184,7 @@
       showToast('Double-tap outside clock for controls', 2200);
     } else if (!isFs) {
       body.classList.remove('fs-ui-visible');
-      if (exitedUnexpectedly) {
+      if (exitedUnexpectedly && isAnyTimerRunning()) {
         openExitModal('fullscreen');
       } else {
         revealChrome();
@@ -4124,7 +4212,9 @@
     runtime.exitReason = reason;
     runtime.exitModalOpen = true;
     dom.exitModalSub.textContent = buildExitSubtext();
+    dom.leaveFsBtn.classList.toggle('hidden', reason !== 'fullscreen');
     dom.exitModal.classList.remove('hidden');
+    dom.continueFocusBtn.focus();
     clearTimeout(hideTimer);
     body.classList.remove('chrome-hidden');
   }
@@ -4162,11 +4252,7 @@
       runtime.cdRunning = false;
     }
     if (runtime.swRunning) {
-      const delta = Date.now() - runtime.swStartedAt;
-      const newSec = Math.floor(delta / 1000) - Math.floor(runtime.swElapsedMs / 1000);
-      if (newSec > 0) recordFocusSeconds(newSec, false);
-      runtime.swElapsedMs = delta;
-      runtime.swRunning = false;
+      stopStopwatch();
     }
     updatePlayButton();
     audioEngine.stopAmbient();
@@ -4220,7 +4306,19 @@
     revealChrome();
   }
 
+  function renderWakeLockButton(on) {
+    dom.wakeLockBtn.classList.toggle('active', on);
+    dom.wakeLockBtn.setAttribute('aria-pressed', String(on));
+  }
+
   async function toggleWakeLock() {
+    if (androidApp) {
+      runtime.wakeLockWanted = !runtime.wakeLockWanted;
+      androidApp.setKeepScreenOn(runtime.wakeLockWanted);
+      renderWakeLockButton(runtime.wakeLockWanted);
+      showToast(runtime.wakeLockWanted ? 'Screen will stay awake while studying' : 'Screen sleep allowed');
+      return;
+    }
     if (!('wakeLock' in navigator)) {
       showToast('Wake Lock not supported in this browser');
       return;
@@ -4239,7 +4337,9 @@
   }
 
   async function requestWakeLock(announce = false) {
-    if (!('wakeLock' in navigator) || !runtime.wakeLockWanted) return;
+    if (androidApp) { renderWakeLockButton(runtime.wakeLockWanted); return; }
+    if (!('wakeLock' in navigator) || !runtime.wakeLockWanted || runtime.wakeLock || runtime.wakeLockPending) return;
+    runtime.wakeLockPending = true;
     try {
       runtime.wakeLock = await navigator.wakeLock.request('screen');
       dom.wakeLockBtn.classList.add('active');
@@ -4254,6 +4354,8 @@
       if (announce) showToast('Screen will stay awake while studying');
     } catch {
       if (announce) showToast('Could not enable screen wake lock');
+    } finally {
+      runtime.wakeLockPending = false;
     }
   }
 
@@ -4435,6 +4537,7 @@
     dom.exitBtn.addEventListener('click', () => openExitModal('quit'));
     dom.continueFocusBtn.addEventListener('click', continueFocus);
     dom.confirmQuitBtn.addEventListener('click', confirmQuit);
+    dom.leaveFsBtn.addEventListener('click', () => { closeExitModal(); leaveFullscreen(); });
     dom.resumeAppBtn.addEventListener('click', resumeFromQuitScreen);
     dom.closeDrawerBtn.addEventListener('click', closeDrawer);
     dom.drawerBackdrop.addEventListener('click', closeDrawer);
@@ -4486,9 +4589,7 @@
       startPauseTimer();
     });
 
-    dom.finaleDismissBtn.addEventListener('click', () => {
-      clearWorldFinale();
-    });
+    dom.finaleDismissBtn.addEventListener('click', dismissFinale);
 
     const worldSlider = $('worldPreviewSlider');
     const worldVal = $('worldPreviewVal');
@@ -4520,7 +4621,7 @@
     });
 
     // Dock controls
-    dom.playPauseBtn.addEventListener('click', startPauseTimer);
+    dom.playPauseBtn.addEventListener('click', () => startPauseTimer());
     dom.resetBtn.addEventListener('click', resetTimer);
     dom.skipBtn.addEventListener('click', () => advancePomoPhase(true));
     dom.quickSetBtn.addEventListener('click', togglePresets);
@@ -4610,14 +4711,28 @@
         const keyMap = { focus: ['focusMin', 1, 180], short: ['shortMin', 1, 60], long: ['longMin', 1, 90], rounds: ['rounds', 1, 12] };
         const [prop, min, max] = keyMap[btn.dataset.step];
         const dir = Number(btn.dataset.dir);
+        const isCurrentPhase = btn.dataset.step === runtime.pomoPhase;
+        const untouched = !runtime.pomoRunning && runtime.pomoRemainingMs === runtime.pomoTotalMs;
         settings[prop] = Math.min(max, Math.max(min, settings[prop] + dir));
         saveSettings();
         syncControlsToSettings();
-        if (settings.mode === 'pomodoro' && !runtime.pomoRunning) {
-          resetTimer();
-          renderModeChrome();
+        // Never throw away a session in progress because a length was changed
+        if (isCurrentPhase && untouched) {
+          runtime.pomoTotalMs = runtime.pomoRemainingMs = settings[prop] * 60 * 1000;
+        } else if (isCurrentPhase) {
+          showToast('New length starts next round, or after Reset');
         }
+        renderModeChrome();
+        syncClockDisplay(true);
       });
+
+      // Press and hold to change quickly
+      let holdTimer = null;
+      const stopHold = () => clearTimeout(holdTimer);
+      const repeat = () => { btn.click(); holdTimer = setTimeout(repeat, 90); };
+      btn.addEventListener('pointerdown', () => { stopHold(); holdTimer = setTimeout(repeat, 450); });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach((evt) => btn.addEventListener(evt, stopHold));
+      btn.addEventListener('contextmenu', (e) => e.preventDefault());
     });
 
     // Custom countdown apply
@@ -4630,10 +4745,17 @@
       saveSettings();
       setMode('countdown');
       resetTimer();
-      showToast(`Countdown set to ${pad2(h)}:${pad2(m)}:${pad2(s)}`);
+      showToast(`Countdown set to ${pad2(total / 3600)}:${pad2((total % 3600) / 60)}:${pad2(total % 60)}`);
     });
 
+    let resetArmedUntil = 0;
     $('resetStatsBtn').addEventListener('click', () => {
+      if (Date.now() > resetArmedUntil) {
+        resetArmedUntil = Date.now() + 4000;
+        showToast("Tap again to clear today's stats", 4000);
+        return;
+      }
+      resetArmedUntil = 0;
       stats.focusSec = 0;
       stats.sessions = 0;
       saveStats();
@@ -4722,6 +4844,20 @@
       }
     });
 
+    // A tap that lands where a hidden button is should only bring the controls back
+    let tapStartedHidden = false;
+    window.addEventListener('pointerdown', () => { tapStartedHidden = body.classList.contains('chrome-hidden'); }, true);
+    window.addEventListener('click', (e) => {
+      if (tapStartedHidden && e.detail > 0 && e.target.closest('.ui-chrome')) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      tapStartedHidden = false;
+    }, true);
+
+    // Browsers block sound until the first interaction, so a saved soundscape starts then
+    let ambientStarted = false;
+
     // Reveal chrome on movement/tap (and show cursor temporarily when moved in fullscreen)
     let fsCursorTimer = null;
     window.addEventListener('pointermove', () => {
@@ -4738,6 +4874,10 @@
     ['pointerdown', 'keydown', 'touchstart'].forEach((evt) => {
       window.addEventListener(evt, () => {
         if (!runtime.locked) revealChrome();
+        if (!ambientStarted) {
+          ambientStarted = true;
+          audioEngine.applyAmbient();
+        }
         // Auto-retry wake lock on first user gesture for mobile/desktop browsers that require it
         if (runtime.wakeLockWanted && !runtime.wakeLock) {
           requestWakeLock(false);
@@ -4750,8 +4890,12 @@
       if (!document.hidden) {
         requestWakeLock(false);
         syncClockDisplay(true);
+        tick();
+      } else {
+        saveTimers();
       }
     });
+    window.addEventListener('pagehide', saveTimers);
 
     document.addEventListener('fullscreenchange', syncFullscreenState);
     document.addEventListener('webkitfullscreenchange', syncFullscreenState);
@@ -4759,9 +4903,13 @@
     // Guard browser back button so leaving shows the Break Focus modal
     try { history.pushState({ flipfocus: true }, ''); } catch {}
     window.addEventListener('popstate', () => {
-      if (!runtime.quittingIntentionally && !runtime.exitModalOpen) {
-        openExitModal('back');
+      if (runtime.quittingIntentionally || runtime.exitModalOpen) return;
+      if (runtime.drawerOpen || runtime.locked || !dom.presetsPopover.classList.contains('hidden')) {
+        window.__turtleBack();
+        try { history.pushState({ flipfocus: true }, ''); } catch {}
+        return;
       }
+      openExitModal('back');
     });
 
     // Guard accidental tab close / refresh during active timer or fullscreen
@@ -4776,15 +4924,22 @@
 
     // PC Keyboard Shortcuts
     document.addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'INPUT') return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return; // leave browser and system shortcuts alone
+      if (!dom.quitScreen.classList.contains('hidden') || e.target === dom.intentionInput) return;
+      if (e.target.tagName === 'INPUT' && e.key !== 'Escape') return;
+      if (e.repeat && !e.key.startsWith('Arrow')) return;
       if (e.key === 'Escape') {
         if (runtime.exitModalOpen) continueFocus();
         else if (runtime.drawerOpen) closeDrawer();
         else if (!dom.presetsPopover.classList.contains('hidden')) closePresets();
         else if (runtime.locked) toggleZenLock(false);
+        else if (runtime.pseudoFullscreen) toggleFullscreen();
         return;
       }
       if (runtime.exitModalOpen) return;
+      // Inside a panel, keys belong to the panel's own buttons (S still closes Settings)
+      if (runtime.drawerOpen && e.key.toLowerCase() !== 's') return;
+      if (e.target.closest?.('#presetsPopover')) return;
       if (e.key.toLowerCase() === 'l') { toggleZenLock(); return; }
       if (runtime.locked) return;
 
@@ -4876,6 +5031,11 @@
         dom.flipClock.querySelectorAll('.sep-dot').forEach((d) => d.classList.toggle('dim', sec % 2 === 1));
       }
     }
+    if (stats.date !== todayKey()) {
+      stats = loadStats();
+      renderStats();
+    }
+    finishBackgroundTimers();
     syncClockDisplay(false);
     updateWorldGrowthBar();
     scheduleTick();
@@ -4888,6 +5048,7 @@
   }
 
   function init() {
+    restoreTimers();
     buildDrawerContent();
     applyAllSettings();
     bindEvents();

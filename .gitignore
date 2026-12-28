@@ -17,3 +17,8 @@ node_modules/
 dist/
 src-tauri/target/
 src-tauri/gen/
+
+# Android build output and signing key
+build/
+release/
+android/*.keystore
