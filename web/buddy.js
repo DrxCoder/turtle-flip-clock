@@ -600,7 +600,7 @@
       c.fillStyle = p.color;
       c.fillRect(-3.5, -2, 7, 4);
     } else if (WORDS[p.kind]) {
-      c.translate(p.x, p.y - p.age * 9);
+      c.translate(p.x, Math.max(22, p.y - p.age * 9));
       c.scale(grow, grow);
       c.font = '700 13px system-ui, sans-serif';
       const w = c.measureText(WORDS[p.kind]).width + 18;
@@ -612,7 +612,7 @@
       c.textBaseline = 'middle';
       c.fillText(WORDS[p.kind], 0, 0);
     } else {
-      c.translate(p.x + Math.sin(p.age * 4) * 5, p.y - p.age * 34);
+      c.translate(p.x + Math.sin(p.age * 4) * 5, Math.max(14, p.y - p.age * 34));
       c.scale(grow, grow);
       if (p.kind === 'heart') { c.fillStyle = '#ff8fab'; heart(c, 8); }
       else if (p.kind === 'note' || p.kind === 'z') {

@@ -2007,10 +2007,23 @@
       return r.width > 20 ? r : { left: width * 0.25, right: width * 0.75, top: height * 0.3, bottom: height * 0.7, width: width * 0.5, height: height * 0.4 };
     }
 
+    // The buddy only climbs when it fits above the card, shrinking a little if it has to
+    const PERCH_HEIGHT = 136; // seat to tallest ears, at scale 1
+    const MIN_PERCH_SCALE = 0.7;
+    const perchFit = () => (getClockTargetRect().top - 2) / PERCH_HEIGHT;
+
+    // With stacked cards only the top one has open space above it
+    function climbableCards() {
+      const a = dom.cardA.getBoundingClientRect();
+      const b = $('cardB').getBoundingClientRect();
+      return b.top > a.top + 20 ? ['cardA'] : ['cardA', 'cardB'];
+    }
+
     function startLadderAdventure(newBuddy = buddyState.phase === 'waiting') {
-      const ids = dom.flipClock.classList.contains('show-seconds') ? ['cardA', 'cardB'] : ['cardA', 'cardB'];
+      const ids = climbableCards();
       buddyState.climbCardId = ids[Math.floor(Math.random() * ids.length)];
       buddyState.ladderSide = buddyState.climbCardId === 'cardA' ? -1 : 1;
+      if (perchFit() < MIN_PERCH_SCALE) return false;
       const rect = getClockTargetRect();
       const targetX = buddyState.ladderSide === -1 ? Math.max(46, rect.left - 36) : Math.min(width - 46, rect.right + 36);
       if (newBuddy) buddyState.activeKind = pickBuddyKind();
@@ -2027,10 +2040,11 @@
       buddyState.ladderCooldownMs = (62 + Math.random() * 52) * 1000; // 62–114s (~1–2× per 2 min)
       buddyState.targetZ = 1.02;
       buddyState.ball.active = false;
+      return true;
     }
 
     function canTriggerRandomLadder() {
-      return Date.now() - buddyState.lastLadderAt >= buddyState.ladderCooldownMs;
+      return perchFit() >= MIN_PERCH_SCALE && Date.now() - buddyState.lastLadderAt >= buddyState.ladderCooldownMs;
     }
 
     function spawnBuddyVisit() {
@@ -2260,6 +2274,12 @@
       const ladTopY = rect.top + 6;
 
       buddyState.timer += dt;
+      const upTheLadder = ['carry_ladder', 'place_ladder', 'climb_up', 'on_clock', 'climb_down'].includes(buddyState.phase);
+      if (upTheLadder && perchFit() < MIN_PERCH_SCALE) {
+        buddyState.phase = 'leaving';
+        buddyState.ladderPlaced = false;
+        buddyState.hopY = buddyState.hopVy = 0;
+      }
 
       if (buddyState.phase === 'waiting') {
         if (buddyState.timer >= buddyState.waitDur) spawnBuddyVisit();
@@ -2473,13 +2493,17 @@
 
       const scale = buddyState.z * Math.min(1.3, Math.max(0.88, Math.min(width, height) / 620));
       const hasCursor = buddyState.cursorX !== null;
+      let drawScale = scale;
+      const height01 = buddyState.phase === 'on_clock' ? 1
+        : (buddyState.phase === 'climb_up' || buddyState.phase === 'climb_down') ? buddyState.climbProg : 0;
+      if (height01) drawScale += (Math.min(scale, perchFit()) - scale) * height01;
       window.TurtleBuddy.draw(fctx, {
         kind: buddyState.activeKind,
         mode: buddyPose(),
         x: buddyState.x,
         y: buddyState.y,
-        hopY: buddyState.hopY,
-        scale,
+        hopY: buddyState.phase === 'on_clock' ? buddyState.hopY * 0.25 : buddyState.hopY,
+        scale: drawScale,
         dir: buddyState.dir,
         perched: buddyState.phase === 'on_clock',
         lookX: hasCursor ? (buddyState.cursorX - buddyState.x) / Math.max(120, width * 0.3) : Math.sin(t * 0.5) * 0.5,
@@ -3507,8 +3531,7 @@
           applyTheme('buddy', true);
         }
         closeDrawer();
-        fxEngine.startLadderAdventure();
-        showToast('Bringing the ladder!');
+        showToast(fxEngine.startLadderAdventure() ? 'Bringing the ladder!' : 'Not enough room above the clock on this screen');
       });
     }
 
