@@ -1,10 +1,11 @@
-const CACHE_NAME = 'turtle-v29';
+const CACHE_NAME = 'turtle-v31';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './scenery.js',
+  './buddy.js',
   './manifest.json',
   './icon.svg',
   './icon-180.png',

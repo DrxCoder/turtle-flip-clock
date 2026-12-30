@@ -9,7 +9,7 @@ A zero-dependency, offline-ready, full-screen **flip clock & focus timer** built
   - *Cozy*: Espresso Wood, Matcha Studio, Sakura Dusk, Rainy Window
   - *Retro*: Braun Dieter, Amber CRT, Departure Board, Vintage Brass
   - *Atmosphere*: Midnight Aurora, Lo-Fi Sunset, Winter Snowfall, Cyber Grid
-  - *Companion*: **Study Buddy** (5 interactive 3D vinyl-style animal figurines that walk in, wave, play, dance, spin, peek, chase a ball, and occasionally bring a wooden ladder to climb up and sit on top of the clock!)
+  - *Companion*: **Study Buddy** (10 animated animal characters, shuffled so none repeats until all have visited, that study with you while a timer runs, cheer when it ends, play between sessions, and sometimes climb a ladder to sit on the clock)
   - *Focus-Exclusive Worlds*:
     - **Sahara Sand** — `2–3px` fine powdery quartz **Falling Sand Cellular Automata** with a random wavy pouring strand, angle-of-repose cone piling, slipface lighting, sparkling crystal glints, and a **Golden Sunset Dunes** completion finale.
     - **Living Grove** — procedural **seed → sprout → branching tree → full ecosystem** tied to your live Focus progress with wildflowers, birds, butterflies, fireflies, and a **Forest Flowers & Sunset** completion finale.

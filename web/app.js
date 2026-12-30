@@ -29,12 +29,17 @@
   ];
 
   const BUDDY_AVATARS = [
+    { id: 'random',  name: 'Surprise Me' },
     { id: 'fox',     name: 'Rusty Fox' },
-    { id: 'bunny',   name: 'Pippa Bunny' },
+    { id: 'bunny',   name: 'Pippa Rabbit' },
+    { id: 'panda',   name: 'Bao Panda' },
+    { id: 'koala',   name: 'Kiki Koala' },
+    { id: 'cat',     name: 'Momo Cat' },
+    { id: 'puppy',   name: 'Biscuit Puppy' },
+    { id: 'penguin', name: 'Frost Penguin' },
     { id: 'sloth',   name: 'Milo Sloth' },
     { id: 'lynx',    name: 'Lumi Lynx' },
     { id: 'cheetah', name: 'Sunny Cheetah' },
-    { id: 'random',  name: 'Random' },
   ];
 
   const FOCUS_ONLY_THEMES = new Set(['sahara', 'grove']);
@@ -107,7 +112,8 @@
     anim: 'classic',
     fx: 'none',
     font: 'grotesk',
-    buddy: 'fox',
+    buddy: 'random',
+    buddyShuffle: false,
     speed: 620,
     dim: 0,
     scale: 100,
@@ -139,6 +145,11 @@
   };
 
   let settings = loadJSON(STORAGE_KEY, defaultSettings, true);
+  // Earlier versions saved 'fox' for everyone, so switch to the shuffle once
+  if (!settings.buddyShuffle) {
+    settings.buddy = 'random';
+    settings.buddyShuffle = true;
+  }
   let stats = loadStats();
 
   // Runtime timer state
@@ -1930,7 +1941,8 @@
     const buddyState = {
       activeKind: 'fox',
       phase: 'entering', // 'waiting'|'entering'|'waving'|'playing'|'carry_ladder'|'place_ladder'|'climb_up'|'on_clock'|'climb_down'|'pack_ladder'|'leaving'
-      activity: 'sit',   // 'sit'|'jump'|'ball'|'nap'
+      activity: 'sit',   // 'sit'|'jump'|'ball'|'nap'|'read'|'write'|'sip'
+      speed: 0,
       x: -90,
       y: 0,
       z: 1, // pseudo-3D depth (0.72 far .. 1.0 near .. 1.08 close)
@@ -1967,13 +1979,25 @@
       buddyState.cursorY = e.clientY;
     }, { passive: true });
 
-    const BUDDY_POOL = ['fox', 'bunny', 'sloth', 'lynx', 'cheetah'];
+    const BUDDY_POOL = BUDDY_AVATARS.map((b) => b.id).filter((id) => id !== 'random');
+    let buddyBag = [];
+    let lastBuddy = null;
+    try { lastBuddy = localStorage.getItem('turtle_last_buddy'); } catch { /* storage blocked */ }
 
+    // Shuffle mode deals every buddy once before any returns, and never the same one twice running
     function pickBuddyKind() {
-      if (settings.buddy === 'random') {
-        return BUDDY_POOL[Math.floor(Math.random() * BUDDY_POOL.length)];
+      if (BUDDY_POOL.includes(settings.buddy)) return settings.buddy;
+      if (!buddyBag.length) {
+        buddyBag = BUDDY_POOL.slice();
+        for (let i = buddyBag.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [buddyBag[i], buddyBag[j]] = [buddyBag[j], buddyBag[i]];
+        }
       }
-      return BUDDY_POOL.includes(settings.buddy) ? settings.buddy : 'fox';
+      if (buddyBag[buddyBag.length - 1] === lastBuddy) buddyBag.unshift(buddyBag.pop());
+      lastBuddy = buddyBag.pop();
+      try { localStorage.setItem('turtle_last_buddy', lastBuddy); } catch { /* storage blocked */ }
+      return lastBuddy;
     }
 
     function getClockTargetRect() {
@@ -1983,13 +2007,13 @@
       return r.width > 20 ? r : { left: width * 0.25, right: width * 0.75, top: height * 0.3, bottom: height * 0.7, width: width * 0.5, height: height * 0.4 };
     }
 
-    function startLadderAdventure() {
+    function startLadderAdventure(newBuddy = buddyState.phase === 'waiting') {
       const ids = dom.flipClock.classList.contains('show-seconds') ? ['cardA', 'cardB'] : ['cardA', 'cardB'];
       buddyState.climbCardId = ids[Math.floor(Math.random() * ids.length)];
       buddyState.ladderSide = buddyState.climbCardId === 'cardA' ? -1 : 1;
       const rect = getClockTargetRect();
       const targetX = buddyState.ladderSide === -1 ? Math.max(46, rect.left - 36) : Math.min(width - 46, rect.right + 36);
-      buddyState.activeKind = buddyState.phase === 'waiting' ? pickBuddyKind() : buddyState.activeKind;
+      if (newBuddy) buddyState.activeKind = pickBuddyKind();
       if (buddyState.phase === 'waiting') {
         buddyState.x = buddyState.ladderSide === -1 ? -80 : width + 80;
       }
@@ -2023,9 +2047,12 @@
       buddyState.ball.active = false;
       buddyState.ladderPlaced = false;
       buddyState.spinTimer = 0;
+      buddyState.speed = 0;
+      window.TurtleBuddy.reset();
+      if (isStudying()) buddyState.targetX = studySpot();
       // Rare random ladder arrival ONLY after cooldown (1–2 times every 2 min)
-      if (canTriggerRandomLadder() && Math.random() < 0.38) {
-        startLadderAdventure();
+      if (!isStudying() && canTriggerRandomLadder() && Math.random() < 0.38) {
+        startLadderAdventure(false);
         buddyState.x = buddyState.ladderSide === -1 ? -110 : width + 110;
       } else {
         buddyState.phase = 'entering';
@@ -2043,11 +2070,12 @@
 
     function pokeBuddy(px, py) {
       if (currentFx !== 'buddy' || buddyState.phase === 'waiting') return false;
-      const dist = Math.hypot(px - buddyState.x, py - (buddyState.y - 54));
+      const dist = Math.hypot(px - buddyState.x, py - (buddyState.y - 70));
       if (dist < 106) {
         buddyState.pokeCount = (buddyState.pokeCount + 1) % 4;
-        buddyState.hopVy = -305;
-        const popY = buddyState.y - 122;
+        const busy = buddyState.phase === 'on_clock' || buddyState.phase === 'studying';
+        jump(buddyState.phase === 'studying' ? 190 : 305);
+        const popY = buddyState.y - 148;
         if (buddyState.pokeCount === 1) {
           buddyState.pops.push({ x: buddyState.x, y: popY, kind: 'heart', life: 1.5, age: 0 });
           buddyState.pops.push({ x: buddyState.x + 24, y: popY + 10, kind: 'spark', life: 1.2, age: 0 });
@@ -2056,14 +2084,14 @@
           buddyState.pops.push({ x: buddyState.x, y: popY, kind: 'whee', life: 1.4, age: 0 });
           buddyState.pops.push({ x: buddyState.x - 24, y: popY + 8, kind: 'spark', life: 1.1, age: 0 });
         } else if (buddyState.pokeCount === 3) {
-          if (buddyState.phase !== 'on_clock') {
+          if (!busy) {
             buddyState.phase = 'playing';
             buddyState.activity = 'dance';
             buddyState.timer = 0;
           }
           buddyState.pops.push({ x: buddyState.x, y: popY, kind: 'note', life: 1.5, age: 0 });
         } else {
-          if (buddyState.phase !== 'on_clock') {
+          if (!busy) {
             buddyState.phase = 'waving';
             buddyState.timer = 0;
           }
@@ -2126,406 +2154,65 @@
       c.restore();
     }
 
-    // Helper for soft 3D vinyl gradient fills
-    function vinylGrad(c, cx, cy, r, hi, mid, dark) {
-      const g = c.createRadialGradient(cx - r * 0.3, cy - r * 0.32, r * 0.08, cx, cy, r * 1.15);
-      g.addColorStop(0, hi);
-      g.addColorStop(0.55, mid);
-      g.addColorStop(1, dark);
-      return g;
+    const isStudying = () => (runtime.pomoRunning && runtime.pomoPhase === 'focus') || runtime.cdRunning || runtime.swRunning;
+
+    // Sit to one side so the caption under the clock stays readable
+    const studySpot = () => width * (buddyState.exitSide < 0 ? 0.2 : 0.8);
+
+    function startStudying() {
+      buddyState.phase = 'studying';
+      buddyState.activity = 'read';
+      buddyState.timer = 0;
+      buddyState.ball.active = false;
+      buddyState.pops.push({ x: buddyState.x, y: buddyState.y - 148, kind: 'focus', life: 2.2, age: 0 });
     }
 
-    function drawBuddyAvatar(c, kind, x, y, opts) {
-      const { dir, phase, activity, t, blinking, hopY, z, yaw, carryingLadder } = opts;
-      const isSitting = phase === 'on_clock' || (phase === 'playing' && (activity === 'sit' || activity === 'nap'));
-      const isWalking = phase === 'entering' || phase === 'leaving' || phase === 'carry_ladder' || phase === 'pack_ladder';
-      const isClimbing = phase === 'climb_up' || phase === 'climb_down';
-      const isWaving = phase === 'waving' || (phase === 'on_clock' && (Math.sin(t * 1.3) > 0.25));
+    // Eases into and out of each walk
+    function walkToward(targetX, top, dt) {
+      const dx = targetX - buddyState.x;
+      if (Math.abs(dx) < 3) { buddyState.speed = 0; return true; }
+      const want = Math.min(top, Math.abs(dx) * 3.2 + 22);
+      buddyState.speed += (want - buddyState.speed) * Math.min(1, dt * 5);
+      buddyState.dir = dx > 0 ? 1 : -1;
+      buddyState.x += buddyState.dir * Math.min(Math.abs(dx), buddyState.speed * dt);
+      return false;
+    }
 
-      const stride = isWalking ? Math.sin(t * 11) : 0;
-      const climbPhase = isClimbing ? Math.sin(t * 12) : 0;
-      const bob = isWalking ? Math.abs(Math.sin(t * 11)) * 6 : (phase === 'on_clock' ? Math.sin(t * 2.2) * 1.5 : Math.sin(t * 2.6) * 2);
-      const squash = hopY < -6 ? 1.08 : 1;
-      const stretchX = 1 / Math.sqrt(squash);
+    // Crouch for a moment on the way up
+    function jump(power) {
+      if (buddyState.hopY === 0) window.TurtleBuddy.crouch();
+      buddyState.hopVy = -power;
+    }
 
-      // Character palette & outfit colors (inspired by adorable 3D chibi vinyl figurines!)
-      const palettes = {
-        fox: {
-          hi: '#ffb266', mid: '#f0782c', dark: '#a94216',
-          muzzle: '#fff1de', innerEar: '#ffe6d4', pad: '#4a2b20',
-          shirtHi: '#62ad4a', shirtMid: '#3f7f2e', shirtDark: '#234a1a',
-          pants: '#283d28', accent: '#e03e36', badge: '#ffd166',
-        },
-        bunny: {
-          hi: '#cdd3dc', mid: '#9aa2b0', dark: '#626978',
-          muzzle: '#f5f7fa', innerEar: '#f7b2c4', pad: '#584c56',
-          shirtHi: '#5b7aa8', shirtMid: '#37517a', shirtDark: '#21324d',
-          pants: '#222b3d', accent: '#ffd166', badge: '#ffd166',
-        },
-        sloth: {
-          hi: '#c4b19c', mid: '#94816d', dark: '#5e4f41',
-          muzzle: '#ece3d8', innerEar: '#756352', pad: '#45392f',
-          shirtHi: '#a7cde8', shirtMid: '#6da0c4', shirtDark: '#446b88',
-          pants: '#a89368', accent: '#4f9c54', badge: '#ffffff',
-        },
-        lynx: {
-          hi: '#d7dce3', mid: '#a3adb8', dark: '#656f7c',
-          muzzle: '#f4f6f9', innerEar: '#f2cfd8', pad: '#4a4348',
-          shirtHi: '#598a88', shirtMid: '#375e5c', shirtDark: '#203a39',
-          pants: '#3a3b42', accent: '#e2f1ef', badge: '#8ecae6',
-        },
-        cheetah: {
-          hi: '#ffd978', mid: '#f2ab35', dark: '#b36b14',
-          muzzle: '#fff4da', innerEar: '#ffdfb0', pad: '#4d321c',
-          shirtHi: '#52aa4e', shirtMid: '#2e7d32', shirtDark: '#1b4f1f',
-          pants: '#46703c', accent: '#2e7d32', badge: '#ffd166',
-        },
-      };
-      const pal = palettes[kind] || palettes.fox;
-
-      const baseSize = Math.min(1.38, Math.max(1.02, Math.min(width, height) / 560));
-      const scale = z * baseSize;
-      const isDancing = phase === 'playing' && activity === 'dance';
-      const isStretching = phase === 'playing' && activity === 'stretch';
-      const spinScaleX = buddyState.spinTimer > 0 ? Math.cos((1 - buddyState.spinTimer / 0.65) * Math.PI * 2) : 1;
-      const danceTilt = isDancing ? Math.sin(t * 9) * 0.1 : 0;
-
-      c.save();
-      c.translate(x, y);
-
-      // Soft perspective ground shadow
-      if (!isClimbing) {
-        const shScale = Math.max(0.45, 1 + hopY / 180) * scale;
-        c.fillStyle = 'rgba(0, 0, 0, 0.34)';
-        c.beginPath();
-        c.ellipse(0, 2, 24 * shScale, 6 * shScale, 0, 0, Math.PI * 2);
-        c.fill();
+    function celebrate() {
+      if (currentFx !== 'buddy') return;
+      if (buddyState.phase === 'waiting' || buddyState.x < 40 || buddyState.x > width - 40) buddyState.x = width * 0.3;
+      buddyState.ladderPlaced = false;
+      buddyState.phase = 'celebrate';
+      buddyState.timer = 0;
+      buddyState.speed = 0;
+      buddyState.ball.active = false;
+      const colors = ['#ff8fab', '#ffd166', '#8ee6b0', '#8ecbff', '#c8b6ff'];
+      for (let i = 0; i < 46; i++) {
+        buddyState.pops.push({ x: buddyState.x, y: height - 200, kind: 'confetti', age: 0, life: 1.6 + Math.random(),
+          vx: (Math.random() - 0.5) * 300, vy: -100 - Math.random() * 220, spin: (Math.random() - 0.5) * 14, color: colors[i % colors.length] });
       }
+      buddyState.pops.push({ x: buddyState.x, y: height - 250, kind: 'done', life: 3.4, age: 0 });
+    }
 
-      c.translate(0, hopY - bob * scale);
-      c.rotate(danceTilt);
-      c.scale(stretchX * scale * (Math.abs(spinScaleX) < 0.18 ? Math.sign(spinScaleX || 1) * 0.18 : spinScaleX), squash * scale * (isStretching ? 1.07 : 1));
-
-      const faceTurn = yaw * 6; // subtle pseudo-3D head turn!
-
-      // ---- 1. Fluffy Tail (behind body) ----
-      const tailWag = Math.sin(t * 4.2) * 0.16;
-      if (kind === 'fox' || kind === 'cheetah' || kind === 'lynx') {
-        c.save();
-        c.translate(-14, -22);
-        c.rotate(-0.45 + tailWag);
-        c.fillStyle = vinylGrad(c, -12, -10, 22, pal.hi, pal.mid, pal.dark);
-        c.beginPath();
-        c.ellipse(-10, -8, kind === 'fox' ? 18 : 13, kind === 'fox' ? 9 : 6, -0.35, 0, Math.PI * 2);
-        c.fill();
-        if (kind === 'fox') {
-          c.fillStyle = pal.muzzle;
-          c.beginPath();
-          c.ellipse(-22, -14, 7, 5, -0.4, 0, Math.PI * 2);
-          c.fill();
-        }
-        c.restore();
-      } else if (kind === 'bunny') {
-        c.fillStyle = '#f5f7fa';
-        c.beginPath();
-        c.arc(-15, -18, 7, 0, Math.PI * 2);
-        c.fill();
-      }
-
-      // ---- 2. Articulated Legs & Feet (with dark paw pads when sitting!) ----
-      const drawLeg = (side, hipX) => {
-        c.save();
-        c.translate(hipX, isSitting ? -16 : -22);
-        if (isSitting) {
-          // Cute dangling/forward vinyl legs showing paw pads (just like reference photo!)
-          const kick = phase === 'on_clock' ? Math.sin(t * 3.8 + side * 1.6) * 0.16 : 0;
-          c.rotate(kick);
-          // Shorts/pants leg
-          c.fillStyle = pal.pants;
-          c.beginPath();
-          c.roundRect(-7, -2, 14, 15, 6);
-          c.fill();
-          // Big rounded 3D foot facing forward showing cute dark paw pads
-          c.fillStyle = vinylGrad(c, 0, 15, 13, pal.hi, pal.mid, pal.dark);
-          c.beginPath();
-          c.ellipse(side * 2, 16, 9.5, 11.5, 0, 0, Math.PI * 2);
-          c.fill();
-          // Cute paw pad bean prints!
-          c.fillStyle = pal.pad;
-          c.beginPath();
-          c.ellipse(side * 2, 19.5, 4.4, 3.2, 0, 0, Math.PI * 2);
-          c.fill();
-          [-3.6, 0, 3.6].forEach((tx, idx) => {
-            c.beginPath();
-            c.arc(side * 2 + tx, idx === 1 ? 12.2 : 13.5, 1.8, 0, Math.PI * 2);
-            c.fill();
-          });
-        } else if (isClimbing) {
-          const stepY = side * climbPhase * 9;
-          c.translate(0, stepY);
-          c.fillStyle = pal.pants;
-          c.beginPath();
-          c.roundRect(-6, 0, 12, 16, 5);
-          c.fill();
-          c.fillStyle = vinylGrad(c, 0, 18, 10, pal.hi, pal.mid, pal.dark);
-          c.beginPath();
-          c.ellipse(side * 2, 18, 8.5, 5.5, 0, 0, Math.PI * 2);
-          c.fill();
-        } else {
-          // Standing / Walking / Jumping articulated stride
-          c.rotate(stride * side * 0.42);
-          c.fillStyle = pal.pants;
-          c.beginPath();
-          c.roundRect(-6, 0, 12, 16, 5);
-          c.fill();
-          c.fillStyle = vinylGrad(c, 2, 18, 11, pal.hi, pal.mid, pal.dark);
-          c.beginPath();
-          c.ellipse(dir * 3, 18, 9.5, 5.8, 0, 0, Math.PI * 2);
-          c.fill();
-        }
-        c.restore();
-      };
-      drawLeg(-1, -10);
-      drawLeg(1, 10);
-
-      // ---- 3. Rounded 3D Torso & Outfit ----
-      c.fillStyle = pal.pants;
-      c.beginPath();
-      c.roundRect(-16, -28, 32, 14, 7);
-      c.fill();
-
-      c.fillStyle = vinylGrad(c, 0, -34, 22, pal.shirtHi, pal.shirtMid, pal.shirtDark);
-      c.beginPath();
-      c.roundRect(-17, -46, 34, 24, 10);
-      c.fill();
-
-      // Cute belt & buckle
-      c.fillStyle = '#1e1b20';
-      c.fillRect(-16, -26, 32, 4);
-      c.fillStyle = '#d8d8dc';
-      c.fillRect(-4, -26.5, 8, 5);
-
-      // Outfit collar / neckerchief / tie!
-      if (kind === 'fox') {
-        // Scout red neckerchief + golden ring + badge
-        c.fillStyle = pal.accent;
-        c.beginPath();
-        c.moveTo(-14, -46); c.lineTo(14, -46); c.lineTo(0, -34); c.closePath();
-        c.fill();
-        c.beginPath();
-        c.ellipse(0, -32, 4.2, 7.5, 0, 0, Math.PI * 2);
-        c.fill();
-        c.fillStyle = pal.badge;
-        c.beginPath(); c.arc(0, -39, 3, 0, Math.PI * 2); c.fill();
-        c.beginPath(); c.arc(9, -37, 2.2, 0, Math.PI * 2); c.fill();
-      } else if (kind === 'sloth') {
-        c.fillStyle = pal.accent;
-        c.beginPath(); c.moveTo(-3, -45); c.lineTo(3, -45); c.lineTo(4, -30); c.lineTo(0, -26); c.lineTo(-4, -30); c.closePath(); c.fill();
-      } else if (kind === 'bunny') {
-        c.fillStyle = pal.badge;
-        c.beginPath(); c.roundRect(6, -39, 6, 7, 1.5); c.fill();
-      } else if (kind === 'cheetah') {
-        c.fillStyle = pal.badge;
-        c.beginPath(); c.arc(-8, -37, 3, 0, Math.PI * 2); c.fill();
-      }
-
-      // ---- 4. Articulated Left & Right Arms + Hands ----
-      const drawArm = (side, shX, isWaveArm) => {
-        c.save();
-        c.translate(shX, -42);
-        let rot = -side * 0.25;
-        if (carryingLadder) {
-          rot = side === -1 ? 0.9 : 0.75;
-        } else if (isClimbing) {
-          rot = side === -1 ? (-2.2 + climbPhase * 0.55) : (-2.2 - climbPhase * 0.55);
-        } else if (isStretching) {
-          rot = side === -1 ? (-2.75 - Math.sin(t * 2) * 0.08) : (2.75 + Math.sin(t * 2) * 0.08);
-        } else if (isDancing) {
-          rot = side === -1 ? (-2.1 + Math.sin(t * 9) * 0.65) : (-2.1 - Math.sin(t * 9) * 0.65);
-        } else if (isWaveArm && isWaving) {
-          rot = -2.35 + Math.sin(t * 10) * 0.38;
-        } else if (isWalking) {
-          rot = -stride * side * 0.52;
-        } else if (kind === 'sloth' && side === 1) {
-          rot = -1.25; // holds coffee mug!
-        } else if (isSitting) {
-          rot = side * 0.48;
-        }
-        c.rotate(rot);
-
-        // Sleeve
-        c.fillStyle = vinylGrad(c, 0, 5, 10, pal.shirtHi, pal.shirtMid, pal.shirtDark);
-        c.beginPath();
-        c.roundRect(-5.5, -2, 11, 13, 5);
-        c.fill();
-        // Forearm + paw hand
-        c.fillStyle = vinylGrad(c, 0, 16, 10, pal.hi, pal.mid, pal.dark);
-        c.beginPath();
-        c.roundRect(-4.8, 9, 9.6, 11, 4.5);
-        c.fill();
-        c.beginPath();
-        c.arc(0, 21, 5.8, 0, Math.PI * 2);
-        c.fill();
-
-        // Tiny white coffee mug for Milo Sloth!
-        if (kind === 'sloth' && side === 1 && !isClimbing && !carryingLadder) {
-          c.save();
-          c.translate(0, 22);
-          c.rotate(1.25);
-          c.fillStyle = '#f8f9fa';
-          c.beginPath(); c.roundRect(-5, -6, 11, 12, 2); c.fill();
-          c.strokeStyle = '#cfd4da'; c.lineWidth = 2;
-          c.beginPath(); c.arc(6.5, 0, 3.2, -Math.PI * 0.5, Math.PI * 0.5); c.stroke();
-          c.restore();
-        }
-        c.restore();
-      };
-      drawArm(-1, -17, false);
-      drawArm(1, 17, true);
-
-      // ---- 5. Big Chibi 3D Vinyl Head ----
-      const headTilt = phase === 'waving' ? Math.sin(t * 3) * 0.08 : (isClimbing ? -0.06 : Math.sin(t * 2) * 0.04);
-      c.save();
-      c.translate(faceTurn * 0.35, -64);
-      c.rotate(headTilt);
-
-      // Ears behind head
-      if (kind === 'bunny') {
-        const earSwing = Math.sin(t * 4) * 0.06;
-        [-11, 11].forEach((ex, i) => {
-          c.save();
-          c.translate(ex, -14);
-          c.rotate((i === 0 ? -0.18 : 0.22) + (i === 0 ? -earSwing : earSwing));
-          c.fillStyle = vinylGrad(c, 0, -18, 18, pal.hi, pal.mid, pal.dark);
-          c.beginPath(); c.ellipse(0, -18, 7.5, 22, 0, 0, Math.PI * 2); c.fill();
-          c.fillStyle = pal.innerEar;
-          c.beginPath(); c.ellipse(0, -18, 4, 15, 0, 0, Math.PI * 2); c.fill();
-          c.restore();
-        });
-      } else if (kind === 'fox' || kind === 'lynx') {
-        [-16, 16].forEach((ex, i) => {
-          const s = i === 0 ? -1 : 1;
-          c.fillStyle = vinylGrad(c, ex, -18, 18, pal.hi, pal.mid, pal.dark);
-          c.beginPath();
-          c.moveTo(ex - s * 4, -8); c.lineTo(ex + s * 10, -34); c.lineTo(ex + s * 14, -4); c.closePath();
-          c.fill();
-          c.fillStyle = pal.innerEar;
-          c.beginPath();
-          c.moveTo(ex, -8); c.lineTo(ex + s * 8, -26); c.lineTo(ex + s * 10, -7); c.closePath();
-          c.fill();
-          if (kind === 'lynx') {
-            c.fillStyle = '#2d3138';
-            c.beginPath();
-            c.moveTo(ex + s * 8, -30); c.lineTo(ex + s * 12, -41); c.lineTo(ex + s * 13, -28); c.closePath();
-            c.fill();
-          }
-        });
-      } else if (kind === 'cheetah') {
-        [-18, 18].forEach((ex) => {
-          c.fillStyle = vinylGrad(c, ex, -14, 12, pal.hi, pal.mid, pal.dark);
-          c.beginPath(); c.arc(ex, -14, 8, 0, Math.PI * 2); c.fill();
-          c.fillStyle = '#3b2416';
-          c.beginPath(); c.arc(ex, -14, 3.8, 0, Math.PI * 2); c.fill();
-        });
-      }
-
-      // Main 3D rounded head
-      c.fillStyle = vinylGrad(c, 0, -2, 28, pal.hi, pal.mid, pal.dark);
-      c.beginPath();
-      c.ellipse(0, 0, kind === 'lynx' ? 28 : 25, 22, 0, 0, Math.PI * 2);
-      c.fill();
-
-      // Fluffy cheek tufts for fox & lynx
-      if (kind === 'fox' || kind === 'lynx') {
-        [-22, 22].forEach((cx, i) => {
-          const s = i === 0 ? -1 : 1;
-          c.fillStyle = kind === 'fox' ? pal.hi : pal.muzzle;
-          c.beginPath();
-          c.moveTo(cx * 0.72, 2); c.lineTo(cx + s * 9, 8); c.lineTo(cx * 0.7, 15); c.closePath();
-          c.fill();
-        });
-      }
-
-      // Soft cream spots for cheetah
-      if (kind === 'cheetah') {
-        c.fillStyle = '#4a2b16';
-        [[-14, -10], [14, -10], [-18, 2], [18, 2], [-8, -14], [10, -14]].forEach(([sx, sy]) => {
-          c.beginPath(); c.arc(sx, sy, 2.2, 0, Math.PI * 2); c.fill();
-        });
-      }
-
-      // Dark eye masks for sloth
-      if (kind === 'sloth') {
-        c.fillStyle = '#524438';
-        c.beginPath(); c.ellipse(-9 + faceTurn * 0.3, -2, 8.5, 6.2, -0.15, 0, Math.PI * 2); c.fill();
-        c.beginPath(); c.ellipse(9 + faceTurn * 0.3, -2, 8.5, 6.2, 0.15, 0, Math.PI * 2); c.fill();
-      }
-
-      // Scout cap for fox & green cap for cheetah!
-      if (kind === 'fox' || kind === 'cheetah') {
-        c.fillStyle = vinylGrad(c, 0, -16, 22, '#69b852', '#3f7f2e', '#1f4917');
-        c.beginPath();
-        c.ellipse(0, -15, 22, 10.5, 0, Math.PI, 0);
-        c.fill();
-        c.fillStyle = '#2b5e21';
-        c.beginPath();
-        c.ellipse(faceTurn * 0.4, -14, 21, 5, 0, 0, Math.PI);
-        c.fill();
-        c.fillStyle = '#ffd166';
-        c.beginPath(); c.arc(0, -21, 4.2, 0, Math.PI * 2); c.fill();
-      }
-
-      // Cream muzzle patch
-      c.fillStyle = pal.muzzle;
-      c.beginPath();
-      c.ellipse(faceTurn * 0.45, 9, 14, 10.5, 0, 0, Math.PI * 2);
-      c.fill();
-
-      // Big glossy chibi eyes (with subtle 3D faceTurn)
-      const eyeX = 9.5;
-      const eyeY = -2;
-      if (blinking || (phase === 'playing' && activity === 'nap')) {
-        c.strokeStyle = '#221821';
-        c.lineWidth = 2.6;
-        c.lineCap = 'round';
-        c.beginPath();
-        c.moveTo(-eyeX - 5 + faceTurn * 0.4, eyeY); c.lineTo(-eyeX + 5 + faceTurn * 0.4, eyeY);
-        c.moveTo(eyeX - 5 + faceTurn * 0.4, eyeY);  c.lineTo(eyeX + 5 + faceTurn * 0.4, eyeY);
-        c.stroke();
-      } else {
-        [-eyeX, eyeX].forEach((ox) => {
-          const ex = ox + faceTurn * 0.45;
-          // White sclera
-          c.fillStyle = '#ffffff';
-          c.beginPath(); c.ellipse(ex, eyeY, 6.2, 7.2, 0, 0, Math.PI * 2); c.fill();
-          // Colored iris
-          const irisCol = kind === 'fox' ? '#3a8f49' : kind === 'bunny' ? '#8e62b5' : kind === 'lynx' ? '#b86c36' : '#3d2a20';
-          c.fillStyle = irisCol;
-          c.beginPath(); c.arc(ex + faceTurn * 0.15, eyeY + 0.5, 4.4, 0, Math.PI * 2); c.fill();
-          // Pupil
-          c.fillStyle = '#18141c';
-          c.beginPath(); c.arc(ex + faceTurn * 0.15, eyeY + 0.5, 2.6, 0, Math.PI * 2); c.fill();
-          // Double glossy toy highlight!
-          c.fillStyle = '#ffffff';
-          c.beginPath(); c.arc(ex - 1.8, eyeY - 2.3, 1.8, 0, Math.PI * 2); c.fill();
-          c.beginPath(); c.arc(ex + 1.4, eyeY + 2.2, 0.9, 0, Math.PI * 2); c.fill();
-        });
-      }
-
-      // Cute nose & happy smile
-      c.fillStyle = kind === 'bunny' ? '#f497b6' : '#2d1c1d';
-      c.beginPath(); c.ellipse(faceTurn * 0.5, 5.5, 4.5, 3.2, 0, 0, Math.PI * 2); c.fill();
-      c.strokeStyle = '#332224';
-      c.lineWidth = 1.9;
-      c.lineCap = 'round';
-      c.beginPath();
-      c.arc(faceTurn * 0.5 - 3, 10.5, 3.6, 0.1, Math.PI - 0.1);
-      c.moveTo(faceTurn * 0.5, 10.5);
-      c.arc(faceTurn * 0.5 + 3, 10.5, 3.6, 0.1, Math.PI - 0.1);
-      c.stroke();
-
-      c.restore(); // head
-      c.restore(); // avatar
+    // Which pose buddy.js should show right now
+    function buddyPose() {
+      const { phase, activity, speed } = buddyState;
+      if (phase === 'entering' || phase === 'leaving') return 'walk';
+      if (phase === 'carry_ladder' || phase === 'pack_ladder') return 'carry';
+      if (phase === 'climb_up' || phase === 'climb_down') return 'climb';
+      if (phase === 'on_clock') return isStudying() ? 'perchRead' : 'perch';
+      if (phase === 'waving') return 'wave';
+      if (phase === 'celebrate') return 'cheer';
+      if (phase === 'studying') return speed > 0 ? 'walk' : activity;
+      if (activity === 'ball' || activity === 'peek') return speed > 0 ? 'walk' : (activity === 'peek' ? 'wave' : 'stand');
+      if (activity === 'jump' || activity === 'spin') return 'stand';
+      return activity;
     }
 
     function renderBuddy(dt, t) {
@@ -2573,7 +2260,6 @@
       const ladTopY = rect.top + 6;
 
       buddyState.timer += dt;
-      let carryingLadder = false;
 
       if (buddyState.phase === 'waiting') {
         if (buddyState.timer >= buddyState.waitDur) spawnBuddyVisit();
@@ -2583,34 +2269,35 @@
       if (buddyState.phase === 'entering') {
         buddyState.y = floorY;
         buddyState.yaw = buddyState.dir * 0.5;
-        const dx = buddyState.targetX - buddyState.x;
-        buddyState.dir = dx >= 0 ? 1 : -1;
-        if (Math.abs(dx) < 8) {
-          buddyState.phase = 'waving';
-          buddyState.timer = 0;
-          buddyState.pops.push({ x: buddyState.x, y: floorY - 94, kind: 'hi', life: 1.7, age: 0 });
-        } else {
-          buddyState.x += Math.sign(dx) * 100 * dt;
+        if (walkToward(buddyState.targetX, 115, dt)) {
+          if (isStudying()) startStudying();
+          else {
+            buddyState.phase = 'waving';
+            buddyState.timer = 0;
+            buddyState.pops.push({ x: buddyState.x, y: floorY - 148, kind: 'hi', life: 1.7, age: 0 });
+          }
         }
       } else if (buddyState.phase === 'waving') {
         buddyState.y = floorY;
         buddyState.yaw += (lookYaw * 0.85 - buddyState.yaw) * Math.min(1, dt * 7);
-        if (buddyState.timer > 2.5) {
+        if (isStudying() && buddyState.timer > 1.2) {
+          startStudying();
+        } else if (buddyState.timer > 2.5) {
           // Ladder animation ONLY triggers once or twice every 2 minutes!
           if (canTriggerRandomLadder() && Math.random() < 0.48) {
             startLadderAdventure();
           } else {
-            const acts = ['sit', 'jump', 'ball', 'nap', 'dance', 'stretch', 'spin', 'peek'];
+            const acts = ['sit', 'read', 'write', 'sip', 'jump', 'ball', 'nap', 'dance', 'stretch', 'spin', 'peek'];
             buddyState.activity = acts[Math.floor(Math.random() * acts.length)];
             buddyState.phase = 'playing';
             buddyState.timer = 0;
             if (buddyState.activity === 'ball') {
               buddyState.ball = { x: buddyState.x + 42, y: floorY - 30, vx: (Math.random() < 0.5 ? 1 : -1) * 105, vy: -210, color: '#ffae8d', active: true };
             } else if (buddyState.activity === 'jump') {
-              buddyState.hopVy = -305;
+              jump(305);
             } else if (buddyState.activity === 'spin') {
               buddyState.spinTimer = 0.65;
-              buddyState.hopVy = -260;
+              jump(260);
               buddyState.pops.push({ x: buddyState.x, y: floorY - 120, kind: 'whee', life: 1.4, age: 0 });
             } else if (buddyState.activity === 'peek') {
               buddyState.targetX = Math.random() < 0.5 ? 28 : width - 28;
@@ -2618,19 +2305,13 @@
           }
         }
       } else if (buddyState.phase === 'carry_ladder') {
-        carryingLadder = true;
         buddyState.y = floorY;
-        const dx = ladFootX - buddyState.x;
-        buddyState.dir = dx >= 0 ? 1 : -1;
-        buddyState.yaw = buddyState.dir * 0.6;
-        if (Math.abs(dx) < 8) {
+        if (walkToward(ladFootX, 115, dt)) {
           buddyState.x = ladFootX;
           buddyState.phase = 'place_ladder';
           buddyState.timer = 0;
           buddyState.ladderPlaced = true;
           buddyState.ladderLean = 0;
-        } else {
-          buddyState.x += Math.sign(dx) * 105 * dt;
         }
       } else if (buddyState.phase === 'place_ladder') {
         buddyState.y = floorY;
@@ -2657,7 +2338,7 @@
           buddyState.targetX = buddyState.ladderSide === -1
             ? rect.left + Math.min(rect.width * 0.48, 120)
             : rect.right - Math.min(rect.width * 0.48, 120);
-          buddyState.pops.push({ x: buddyState.targetX, y: cardTopY - 96, kind: 'hi', life: 1.8, age: 0 });
+          buddyState.pops.push({ x: buddyState.targetX, y: cardTopY - 124, kind: 'hi', life: 1.8, age: 0 });
         }
       } else if (buddyState.phase === 'on_clock') {
         buddyState.ladderPlaced = true;
@@ -2666,7 +2347,7 @@
         buddyState.x += (buddyState.targetX - buddyState.x) * Math.min(1, dt * 4.2);
         buddyState.yaw = Math.sin(t * 0.9) * 0.25;
         if (Math.random() < dt * 0.45) {
-          buddyState.pops.push({ x: buddyState.x + 22, y: cardTopY - 82, kind: Math.random() < 0.5 ? 'heart' : 'note', life: 1.6, age: 0 });
+          buddyState.pops.push({ x: buddyState.x + 22, y: cardTopY - 124, kind: Math.random() < 0.5 ? 'heart' : 'note', life: 1.6, age: 0 });
         }
         if (buddyState.timer > 10.5) {
           buddyState.phase = 'climb_down';
@@ -2686,12 +2367,11 @@
           buddyState.timer = 0;
         }
       } else if (buddyState.phase === 'pack_ladder') {
-        carryingLadder = true;
         buddyState.ladderPlaced = false;
         buddyState.y = floorY;
         buddyState.dir = buddyState.exitSide;
         buddyState.yaw = buddyState.dir * 0.6;
-        buddyState.x += buddyState.exitSide * 102 * dt;
+        walkToward(buddyState.exitSide < 0 ? -140 : width + 140, 110, dt);
         if (buddyState.x < -100 || buddyState.x > width + 100) {
           buddyState.phase = 'waiting';
           buddyState.timer = 0;
@@ -2701,28 +2381,27 @@
         buddyState.y = floorY;
         buddyState.yaw += (lookYaw * 0.7 - buddyState.yaw) * Math.min(1, dt * 5);
         if (buddyState.activity === 'jump' && buddyState.hopY === 0 && Math.random() < dt * 1.35) {
-          buddyState.hopVy = -295;
-          buddyState.pops.push({ x: buddyState.x, y: floorY - 118, kind: 'spark', life: 0.9, age: 0 });
+          jump(295);
+          buddyState.pops.push({ x: buddyState.x, y: floorY - 152, kind: 'spark', life: 0.9, age: 0 });
         } else if (buddyState.activity === 'dance' && Math.random() < dt * 0.85) {
-          buddyState.pops.push({ x: buddyState.x + (Math.random() - 0.5) * 32, y: floorY - 112, kind: 'note', life: 1.5, age: 0 });
+          buddyState.pops.push({ x: buddyState.x + (Math.random() - 0.5) * 32, y: floorY - 146, kind: 'note', life: 1.5, age: 0 });
         } else if (buddyState.activity === 'stretch' && Math.random() < dt * 0.5) {
-          buddyState.pops.push({ x: buddyState.x + 20, y: floorY - 118, kind: 'spark', life: 1.2, age: 0 });
+          buddyState.pops.push({ x: buddyState.x + 20, y: floorY - 152, kind: 'spark', life: 1.2, age: 0 });
         } else if (buddyState.activity === 'spin' && buddyState.spinTimer <= 0 && buddyState.hopY === 0 && Math.random() < dt * 0.9) {
           buddyState.spinTimer = 0.65;
-          buddyState.hopVy = -255;
+          jump(255);
           buddyState.pops.push({ x: buddyState.x, y: floorY - 120, kind: 'spark', life: 1.0, age: 0 });
         } else if (buddyState.activity === 'peek') {
           const pdx = buddyState.targetX - buddyState.x;
           if (Math.abs(pdx) > 10) {
-            buddyState.dir = pdx >= 0 ? 1 : -1;
-            buddyState.x += Math.sign(pdx) * 86 * dt;
-          } else if (Math.random() < dt * 0.45) {
-            buddyState.pops.push({ x: buddyState.x, y: floorY - 114, kind: 'hi', life: 1.4, age: 0 });
+            walkToward(buddyState.targetX, 100, dt);
+          } else if ((buddyState.speed = 0) === 0 && Math.random() < dt * 0.45) {
+            buddyState.pops.push({ x: buddyState.x, y: floorY - 148, kind: 'hi', life: 1.4, age: 0 });
           }
         } else if (buddyState.activity === 'sit' && Math.random() < dt * 0.45) {
-          buddyState.pops.push({ x: buddyState.x + 26, y: floorY - 108, kind: 'note', life: 1.8, age: 0 });
+          buddyState.pops.push({ x: buddyState.x + 26, y: floorY - 142, kind: 'note', life: 1.8, age: 0 });
         } else if (buddyState.activity === 'nap' && Math.random() < dt * 0.55) {
-          buddyState.pops.push({ x: buddyState.x + 22, y: floorY - 104, kind: 'z', life: 2.0, age: 0 });
+          buddyState.pops.push({ x: buddyState.x + 22, y: floorY - 138, kind: 'z', life: 2.0, age: 0 });
         } else if (buddyState.activity === 'ball' && buddyState.ball.active) {
           const b = buddyState.ball;
           b.x += b.vx * dt;
@@ -2732,17 +2411,13 @@
           if (b.x < 30 || b.x > width - 30) b.vx *= -1;
           const toBall = b.x - buddyState.x;
           if (Math.abs(toBall) > 28) {
-            buddyState.dir = toBall > 0 ? 1 : -1;
-            buddyState.yaw = buddyState.dir * 0.5;
-            buddyState.x += Math.sign(toBall) * 78 * dt;
+            walkToward(b.x, 90, dt);
           } else if (buddyState.hopY === 0 && Math.abs(b.y - floorY) < 42) {
+            buddyState.speed = 0;
             b.vy = -210;
-            buddyState.hopVy = -180;
+            jump(180);
           }
-          fctx.fillStyle = b.color;
-          fctx.beginPath(); fctx.arc(b.x, b.y, 9, 0, Math.PI * 2); fctx.fill();
-          fctx.fillStyle = 'rgba(255,255,255,0.45)';
-          fctx.beginPath(); fctx.arc(b.x - 3, b.y - 3, 3, 0, Math.PI * 2); fctx.fill();
+          window.TurtleBuddy.drawBall(fctx, b);
         }
         if (buddyState.timer > 9.5) {
           buddyState.ball.active = false;
@@ -2753,13 +2428,36 @@
         buddyState.y = floorY;
         buddyState.dir = buddyState.exitSide;
         buddyState.yaw = buddyState.dir * 0.6;
-        buddyState.x += buddyState.exitSide * 96 * dt;
+        walkToward(buddyState.exitSide < 0 ? -140 : width + 140, 110, dt);
         if (buddyState.x < -100 || buddyState.x > width + 100) {
           buddyState.phase = 'waiting';
           buddyState.timer = 0;
           buddyState.waitDur = 3 + Math.random() * 4;
         }
+      } else if (buddyState.phase === 'studying') {
+        buddyState.y = floorY;
+        if (!isStudying()) {
+          buddyState.phase = 'waving';
+          buddyState.timer = 0;
+          buddyState.speed = 0;
+        } else if (!walkToward(studySpot(), 115, dt)) {
+          buddyState.timer = 0;
+        } else {
+          // Read, take notes, read, have a sip
+          const routine = ['read', 'write', 'read', 'sip'];
+          buddyState.activity = routine[Math.floor(buddyState.timer / 14) % routine.length];
+        }
+      } else if (buddyState.phase === 'celebrate') {
+        buddyState.y = floorY;
+        if (buddyState.hopY === 0 && Math.random() < dt * 2.4) jump(260);
+        if (buddyState.timer > 3.4) {
+          if (isStudying()) startStudying();
+          else { buddyState.phase = 'waving'; buddyState.timer = 0; }
+        }
       }
+
+      // A timer started mid-play: settle down and join in
+      if ((buddyState.phase === 'playing' || buddyState.phase === 'leaving') && isStudying() && buddyState.x > 0 && buddyState.x < width) startStudying();
 
       // Draw placed wooden ladder leaning up against the flip card!
       if (buddyState.ladderPlaced) {
@@ -2769,20 +2467,26 @@
       }
 
       // Draw ladder carried horizontally in buddy's hands!
-      if (carryingLadder) {
-        drawWoodenLadder(fctx, buddyState.x - buddyState.dir * 42, buddyState.y - 24, buddyState.x + buddyState.dir * 46, buddyState.y - 44, 0.96);
+      if (buddyState.phase === 'carry_ladder' || buddyState.phase === 'pack_ladder') {
+        drawWoodenLadder(fctx, buddyState.x - buddyState.dir * 42, buddyState.y - 34, buddyState.x + buddyState.dir * 46, buddyState.y - 54, 0.96);
       }
 
-      drawBuddyAvatar(fctx, buddyState.activeKind, buddyState.x, buddyState.y, {
-        dir: buddyState.dir,
-        phase: buddyState.phase,
-        activity: buddyState.activity,
-        t,
-        blinking: buddyState.isBlinking,
+      const scale = buddyState.z * Math.min(1.3, Math.max(0.88, Math.min(width, height) / 620));
+      const hasCursor = buddyState.cursorX !== null;
+      window.TurtleBuddy.draw(fctx, {
+        kind: buddyState.activeKind,
+        mode: buddyPose(),
+        x: buddyState.x,
+        y: buddyState.y,
         hopY: buddyState.hopY,
-        z: buddyState.z,
-        yaw: buddyState.yaw,
-        carryingLadder,
+        scale,
+        dir: buddyState.dir,
+        perched: buddyState.phase === 'on_clock',
+        lookX: hasCursor ? (buddyState.cursorX - buddyState.x) / Math.max(120, width * 0.3) : Math.sin(t * 0.5) * 0.5,
+        lookY: hasCursor ? (buddyState.cursorY - (buddyState.y - 90)) / 220 : 0,
+        spin: buddyState.spinTimer,
+        t,
+        dt,
       });
 
       // Cute floating pop particles
@@ -2790,20 +2494,7 @@
         const p = buddyState.pops[i];
         p.age += dt;
         if (p.age >= p.life) { buddyState.pops.splice(i, 1); continue; }
-        const a = 1 - p.age / p.life;
-        const py = p.y - p.age * 28;
-        fctx.save();
-        fctx.globalAlpha = a;
-        fctx.font = '700 13px system-ui, sans-serif';
-        fctx.textAlign = 'center';
-        if (p.kind === 'hi') { fctx.fillStyle = '#fff0e6'; fctx.fillText('hi! ♥', p.x, py); }
-        else if (p.kind === 'whee') { fctx.fillStyle = '#ffd166'; fctx.fillText('whee! ✦', p.x, py); }
-        else if (p.kind === 'yay') { fctx.fillStyle = '#ffae8d'; fctx.fillText('yay! ♥', p.x, py); }
-        else if (p.kind === 'heart') { fctx.fillStyle = '#ff8fab'; fctx.fillText('♥', p.x, py); }
-        else if (p.kind === 'note') { fctx.fillStyle = '#c8b6ff'; fctx.fillText('♪', p.x, py); }
-        else if (p.kind === 'z') { fctx.fillStyle = '#d6e2ff'; fctx.fillText('z', p.x, py); }
-        else { fctx.fillStyle = '#ffe599'; fctx.fillText('✦', p.x, py); }
-        fctx.restore();
+        window.TurtleBuddy.drawPop(fctx, p);
       }
     }
 
@@ -3149,7 +2840,7 @@
     });
 
     resize();
-    return { setEffect, syncEffect, pokeBuddy, spawnBuddyVisit, startLadderAdventure };
+    return { setEffect, syncEffect, pokeBuddy, spawnBuddyVisit, startLadderAdventure, celebrate };
   })();
 
   /* ============================================================================
@@ -3306,6 +2997,7 @@
     updatePlayButton();
     audioEngine.playChime();
     showToast('Timer complete!', 6000);
+    fxEngine.celebrate();
   }
 
   // Timers keep going while another mode is on screen
@@ -3320,6 +3012,7 @@
     if (completedFocus) {
       const leftover = Math.floor((runtime.pomoTotalMs - runtime.pomoLoggedCurrentPhase) / 1000);
       recordFocusSeconds(Math.max(0, leftover), true);
+      fxEngine.celebrate();
     }
     runtime.pomoRunning = false;
     runtime.pomoLoggedCurrentPhase = 0;
