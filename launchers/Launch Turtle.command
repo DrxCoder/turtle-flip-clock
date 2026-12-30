@@ -1,9 +1,10 @@
 #!/bin/bash
 # macOS 1-click launcher for Turtle — Study Flip Clock
-URL="https://drxcoder.github.io/turtle-flip-clock/"
-if [ "$1" = "local" ]; then
-  DIR="$(cd "$(dirname "$0")" && pwd)"
-  URL="file://$DIR/index.html"
+# Opens the local copy (no internet needed). Pass "online" to open the website.
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+URL="file://$DIR/web/index.html"
+if [ "$1" = "online" ]; then
+  URL="https://drxcoder.github.io/turtle-flip-clock/"
 fi
 
 if [ -d "/Applications/Google Chrome.app" ]; then

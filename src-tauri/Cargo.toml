@@ -1,6 +1,6 @@
 [package]
 name = "turtle"
-version = "1.0.0"
+version = "1.1.0"
 description = "Turtle — full-screen study flip clock"
 edition = "2021"
 

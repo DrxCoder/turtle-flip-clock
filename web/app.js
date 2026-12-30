@@ -744,6 +744,7 @@
   }
 
   const fxEngine = (() => {
+    const scenery = window.TurtleScenery;
     const canvas = dom.fxCanvas;
     const ctx = canvas.getContext('2d');
     const frontCanvas = dom.fxCanvasFront;
@@ -969,6 +970,9 @@
       stepSandAutomata(gust, toSpawn, t);
       stepSandAutomata(gust, 0, t);
 
+      // Stars, low sun, layered dunes and a camel caravan behind the pile
+      scenery.desertBack(ctx, width, height, t, finaleAmt);
+
       // Sunset sky wash during finale (indigo twilight -> rose coral -> glowing amber horizon)
       if (finaleAmt > 0.01) {
         const sky = ctx.createLinearGradient(0, 0, 0, height);
@@ -1059,6 +1063,8 @@
         strandG.addColorStop(1, 'rgba(255, 220, 156, 0.28)');
         drawWaveStrand(strandG, 1.8, 0, 1.0);
         drawWaveStrand(strandG, 1.0, 1.9, 1.35);
+        scenery.sandStream(ctx, t, baseCx, apexY,
+          (y, u) => (Math.sin(y * 0.019 - t * 3.1) * 9 + Math.cos(y * 0.044 + t * 2.0) * 4.5) * (0.35 + u * 0.85));
 
         // Micro-bounce quartz sparkles scattering gently where wavy strand hits cone apex
         const landX = baseCx + (Math.sin(apexY * 0.019 - t * 3.1) * 9 + Math.cos(apexY * 0.044 + t * 2.0) * 4.5);
@@ -1124,10 +1130,9 @@
         const falling = y < gridH - 1 && sandGrid[i + gridW] === 0;
 
         // Real slope lighting: left windward slope bright golden, right leeward slipface velvety shadow
-        const xl = x > 1 ? x - 2 : x;
-        const xr = x < gridW - 2 ? x + 2 : x;
-        const slope = colTop[xr] - colTop[xl]; // >0 = sloping down-right (faces top-left sun)
-        const sunFace = Math.max(-0.22, Math.min(0.24, slope * 0.048));
+        // A wide sample keeps the light soft across the crest instead of splitting the pile in two
+        const slope = colTop[Math.min(gridW - 1, x + 9)] - colTop[Math.max(0, x - 9)]; // >0 = faces the sun on the right
+        const sunFace = Math.max(-0.16, Math.min(0.2, slope * 0.014));
 
         // Subtle wind-carved horizontal strata variation inside settled pile
         const depthFromCrest = Math.max(0, y - colTop[x]);
@@ -1198,6 +1203,8 @@
         ctx.fillStyle = hGrad;
         ctx.fillRect(0, hazeY - 35, width, height - hazeY + 35);
       }
+
+      scenery.desertFront(ctx, width, height, t, progress, windX);
 
       // 6. FRONT CANVAS (above flip cards!) — 3D near-camera bokeh quartz grains popping off screen
       for (const g of sandGrains) {
@@ -1324,95 +1331,6 @@
       return height - Math.max(46, height * 0.10) - hill;
     }
 
-    function drawTreeBranch(c, x, y, len, angle, depth, thick, g, sway) {
-      if (depth <= 0 || len < 5) return;
-      const swayAmt = sway * (0.4 + (6 - depth) * 0.18);
-      const endX = x + Math.sin(angle + swayAmt) * len;
-      const endY = y - Math.cos(angle + swayAmt) * len;
-
-      const ctrlX = (x + endX) * 0.5 + Math.cos(angle) * (len * 0.08);
-      const ctrlY = (y + endY) * 0.5;
-
-      c.beginPath();
-      c.moveTo(x, y);
-      c.quadraticCurveTo(ctrlX, ctrlY, endX, endY);
-      c.strokeStyle = depth >= 4 ? '#4a3120' : '#5b3d28';
-      c.lineWidth = thick;
-      c.lineCap = 'round';
-      c.stroke();
-
-      // Sunlit warm bark highlight on right edge of main trunk
-      if (depth >= 4) {
-        c.beginPath();
-        c.moveTo(x + thick * 0.24, y);
-        c.quadraticCurveTo(ctrlX + thick * 0.2, ctrlY, endX + thick * 0.18, endY);
-        c.strokeStyle = 'rgba(155, 118, 78, 0.36)';
-        c.lineWidth = Math.max(1.2, thick * 0.2);
-        c.stroke();
-      }
-
-      // Organic multi-lobe painterly leaf clusters (instead of flat spheres!)
-      const leafProg = Math.min(1, Math.max(0, (g - (0.30 + (5 - depth) * 0.06)) / 0.34));
-      if (depth <= 3 && leafProg > 0.01) {
-        const scale = leafProg * Math.min(1.25, Math.max(0.75, Math.min(width, height) / 760));
-        const leafCount = depth === 1 ? 7 : depth === 2 ? 6 : 4;
-        const baseRad = (depth === 1 ? 9 : depth === 2 ? 12 : 14) * scale;
-        const seed = Math.abs(Math.sin(x * 12.9898 + y * 78.233));
-
-        c.save();
-        for (let i = 0; i < leafCount; i++) {
-          const ang = (i / leafCount) * Math.PI * 2 + seed * 6.28 + sway * 1.4;
-          const dist = baseRad * (0.45 + ((i * 37) % 10) * 0.065);
-          const lx = endX + Math.cos(ang) * dist;
-          const ly = endY + Math.sin(ang) * dist * 0.72;
-          const lw = baseRad * (0.78 + (i % 3) * 0.16);
-          const lh = lw * 0.56;
-
-          c.globalAlpha = (i === 0 ? 0.82 : 0.68) * leafProg;
-          if (i < 2) {
-            c.fillStyle = '#1b4a2c'; // deep canopy shadow
-          } else if (i < leafCount - 2) {
-            c.fillStyle = depth === 1 ? '#3d8b46' : '#2d6e39'; // rich mid emerald
-          } else {
-            c.fillStyle = depth === 1 ? '#8fda64' : '#65b856'; // sunlit golden-lime outer leaves
-          }
-          c.beginPath();
-          c.ellipse(lx, ly, lw, lh, ang * 0.35 + (i % 2 ? 0.4 : -0.4), 0, Math.PI * 2);
-          c.fill();
-        }
-
-        // Delicate full-sanctuary blossoms nestled across sunlit tips
-        const blossomProg = Math.min(1, Math.max(0, (g - 0.78) / 0.22));
-        if (depth === 1 && blossomProg > 0.05) {
-          c.globalAlpha = 0.88 * blossomProg;
-          c.fillStyle = (Math.floor(x + y) % 2 === 0) ? '#ffe8f0' : '#fff5c8';
-          const bx = endX + Math.cos(seed * 6.28) * baseRad * 0.6;
-          const by = endY + Math.sin(seed * 6.28) * baseRad * 0.45;
-          for (let p = 0; p < 5; p++) {
-            const pa = (p / 5) * Math.PI * 2;
-            c.beginPath();
-            c.arc(bx + Math.cos(pa) * 2.4 * blossomProg, by + Math.sin(pa) * 2.4 * blossomProg, 1.8 * blossomProg, 0, Math.PI * 2);
-            c.fill();
-          }
-          c.fillStyle = '#ffd166';
-          c.beginPath();
-          c.arc(bx, by, 1.3 * blossomProg, 0, Math.PI * 2);
-          c.fill();
-        }
-        c.restore();
-      }
-
-      const subProg = Math.min(1, Math.max(0, (g - (0.18 + (6 - depth) * 0.085)) / 0.26));
-      if (subProg > 0.02) {
-        const spread = 0.44 + (depth === 5 ? 0.08 : 0);
-        drawTreeBranch(c, endX, endY, len * 0.74 * subProg, angle - spread, depth - 1, thick * 0.68, g, sway);
-        drawTreeBranch(c, endX, endY, len * 0.72 * subProg, angle + spread * 0.94, depth - 1, thick * 0.68, g, sway);
-        if (depth >= 4 && subProg > 0.55) {
-          drawTreeBranch(c, endX, endY, len * 0.62 * subProg, angle + 0.05, depth - 2, thick * 0.52, g, sway);
-        }
-      }
-    }
-
     function renderEcosystem(dt, t) {
       if (!ecoData) initEcosystem();
       const g = getWorldProgress('ecosystem');
@@ -1484,28 +1402,8 @@
       ctx.fillStyle = 'rgba(22, 52, 42, 0.58)';
       ctx.fill();
 
-      // 3. Background secondary woodland trees (rise when g > 0.58)
-      for (const bt of ecoData.bgTrees) {
-        const p = Math.min(1, Math.max(0, (g - bt.appearAt) / 0.25));
-        if (p <= 0.02) continue;
-        const bx = bt.u * width;
-        const by = groundYAt(bx) + 8;
-        const th = Math.min(height * 0.24, 175) * bt.scale * p;
-        ctx.save();
-        ctx.globalAlpha = 0.48 * p;
-        ctx.strokeStyle = '#203b2f';
-        ctx.lineWidth = 4 * bt.scale * p;
-        ctx.beginPath();
-        ctx.moveTo(bx, by);
-        ctx.lineTo(bx + Math.sin(t * 0.6 + bt.phase) * 4, by - th * 0.62);
-        ctx.stroke();
-
-        ctx.fillStyle = '#2d6346';
-        ctx.beginPath();
-        ctx.arc(bx + Math.sin(t * 0.6 + bt.phase) * 5, by - th * 0.72, th * 0.34, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
+      // 3. Layered woodland that rises as the session goes on
+      scenery.forestBack(ctx, width, height, g);
 
       // 4. Central Hero Seed -> Sprout -> Full Branching Tree
       const treeX = width * 0.5;
@@ -1585,14 +1483,6 @@
         ctx.fill();
       }
 
-      // Recursive Organic Tree (g >= 0.16)
-      if (g >= 0.16) {
-        const tp = Math.min(1, (g - 0.16) / 0.72);
-        const trunkLen = Math.min(height * 0.25, 195) * (0.25 + 0.75 * tp);
-        const trunkThick = Math.max(5, 19 * tp);
-        drawTreeBranch(ctx, treeX, treeGroundY + 4, trunkLen, 0, 5, trunkThick, g, wind);
-      }
-
       // 5. Rich Curved Earth Hillock Ground
       ctx.beginPath();
       ctx.moveTo(0, height);
@@ -1627,6 +1517,8 @@
         ctx.lineCap = 'round';
         ctx.stroke();
       }
+
+      scenery.heroTree(ctx, treeX, treeGroundY + 4, width, height, g, t);
 
       // 7. Tiny Forest Mushrooms near roots
       for (const m of ecoData.mushrooms) {
@@ -1875,7 +1767,7 @@
     function initSnow() {
       snowBins = new Float32Array(SNOW_BINS);
       for (let i = 0; i < SNOW_BINS; i++) {
-        snowBins[i] = 8 + Math.sin(i * 0.09) * 4 + Math.random() * 3;
+        snowBins[i] = 34 + Math.sin(i * 0.09) * 9 + Math.sin(i * 0.23) * 4 + Math.random() * 3;
       }
       snowFlakes = [];
       const area = width * height;
@@ -1891,8 +1783,8 @@
         vy: z === 0 ? 18 + Math.random() * 14 : z === 1 ? 30 + Math.random() * 22 : 52 + Math.random() * 28,
         phase: Math.random() * 6.28,
         sway: z === 0 ? 7 : z === 1 ? 14 : 20,
-        rot: 0,
-        crystal: false,
+        rot: Math.random() * 6.28,
+        crystal: z === 1 && Math.random() < 0.28,
         alpha: z === 0 ? 0.32 + Math.random() * 0.22 : z === 1 ? 0.72 + Math.random() * 0.26 : 0.42 + Math.random() * 0.26,
       });
       for (let i = 0; i < farN; i++) snowFlakes.push(makeFlake(0));
@@ -1910,7 +1802,7 @@
 
     function renderSnow(dt, t) {
       const gust = Math.sin(t * 0.35) * 26 + Math.sin(t * 0.14 + 0.9) * 18;
-      const maxSnowH = Math.min(height * 0.20, 145);
+      const maxSnowH = Math.min(height * 0.13, 96); // low enough to leave the cabin and pines clear
 
       // Soft arctic twilight glow near bottom horizon
       const glow = ctx.createRadialGradient(width * 0.5, height * 0.92, 12, width * 0.5, height * 0.92, Math.max(width, height) * 0.62);
@@ -1919,6 +1811,8 @@
       glow.addColorStop(1, 'rgba(6, 13, 24, 0)');
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, width, height);
+
+      scenery.winterBack(ctx, width, height, t);
 
       // Smooth pillowy relaxation across snowbank
       for (let pass = 0; pass < 2; pass++) {
@@ -1944,18 +1838,6 @@
       }
       ctx.globalAlpha = 1;
 
-      // Distant soft snow hill
-      ctx.beginPath();
-      ctx.moveTo(0, height);
-      for (let i = 0; i <= 40; i++) {
-        const u = i / 40;
-        ctx.lineTo(u * width, height - (maxSnowH * 0.62 + Math.sin(u * Math.PI * 2.1 + 0.5) * 18));
-      }
-      ctx.lineTo(width, height);
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(130, 174, 218, 0.22)';
-      ctx.fill();
-
       // Mid falling flakes & 6-point tiny crystals — land & randomly pile into snowBins!
       for (const fl of snowFlakes) {
         if (fl.z !== 1) continue;
@@ -1968,7 +1850,7 @@
         const pileY = height - snowHeightAt(fl.x);
         if (fl.y >= pileY) {
           const b = Math.min(SNOW_BINS - 1, Math.max(0, Math.round((fl.x / Math.max(1, width)) * (SNOW_BINS - 1))));
-          const add = 0.55 + Math.random() * 0.9;
+          const add = 0.9 + Math.random() * 1.3;
           if (snowBins[b] < maxSnowH) snowBins[b] += add;
           else snowBins[b] = Math.max(maxSnowH * 0.65, snowBins[b] - 0.15);
           // Slightly spread sideways to mimic random fluffy accumulation
@@ -1978,23 +1860,11 @@
           fl.x = Math.random() * width;
         }
 
-        ctx.globalAlpha = fl.alpha;
-        ctx.fillStyle = '#f6fbff';
-        ctx.strokeStyle = '#f6fbff';
         if (fl.crystal) {
-          ctx.save();
-          ctx.translate(fl.x, fl.y);
-          ctx.rotate(fl.rot);
-          ctx.lineWidth = 1.1;
-          for (let k = 0; k < 3; k++) {
-            const a = (k * Math.PI) / 3;
-            ctx.beginPath();
-            ctx.moveTo(-Math.cos(a) * fl.r, -Math.sin(a) * fl.r);
-            ctx.lineTo(Math.cos(a) * fl.r, Math.sin(a) * fl.r);
-            ctx.stroke();
-          }
-          ctx.restore();
+          scenery.crystalFlake(ctx, fl.x, fl.y, fl.r * 2.4, fl.rot, fl.alpha);
         } else {
+          ctx.globalAlpha = fl.alpha;
+          ctx.fillStyle = '#f6fbff';
           ctx.beginPath();
           ctx.arc(fl.x, fl.y, fl.r, 0, Math.PI * 2);
           ctx.fill();
@@ -3085,7 +2955,7 @@
       fctx.clearRect(0, 0, width, height);
 
       // Subtle universal 3D architectural perspective room on ALL themes (except OLED Black)
-      if (currentFx !== 'grid3d' && settings.theme !== 'oled') {
+      if (!['grid3d', 'sand', 'snow', 'ecosystem'].includes(currentFx) && settings.theme !== 'oled') {
         renderGridRoom(dt, ts * 0.001, true);
       }
 

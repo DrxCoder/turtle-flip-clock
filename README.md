@@ -49,17 +49,17 @@ A zero-dependency, offline-ready, full-screen **flip clock & focus timer** built
 ## Quick Start
 
 ### Use Directly (Zero Build Step)
-Open `index.html` in any modern browser on PC.
+Open `web/index.html` in any modern browser on PC, or use a shortcut in `launchers/`. It works without internet; keep the whole folder together.
 
 ### Run Locally / Install as Mobile PWA
 Serve the folder over HTTP/HTTPS (needed for the Service Worker & mobile **Add to Home Screen**):
 
 ```bash
 # Using Node.js (npx)
-npx serve .
+npx serve web
 
 # Or using Python 3
-python -m http.server 8080
+python -m http.server 8080 --directory web
 ```
 
 Then open the local URL on your PC or phone (on the same Wi-Fi network) and tap **Add to Home Screen** / **Install App**.
@@ -73,15 +73,14 @@ Then open the local URL on your PC or phone (on the same Wi-Fi network) and tap 
 ## Project Structure
 
 ```text
-flip-clock/
-├── index.html      # Markup, controls, modals & PWA meta tags
-├── styles.css      # 19 themes, 7 transition engines & responsive layouts
-├── app.js          # Clock engine, Web Audio synth, canvas worlds & Study Buddies
-├── manifest.json   # PWA manifest for fullscreen installation
-├── sw.js           # Network-first offline service worker
-├── icon.svg        # App icon
-├── LICENSE         # MIT License
-└── README.md
+turtle/
+├── web/          # The app: clock and themes
+├── src-tauri/    # Windows desktop build
+├── android/      # Android APK build
+├── launchers/    # One-click shortcuts for Windows, macOS, Linux
+├── scripts/      # Build helpers
+├── updates/      # Day-wise update logs
+└── index.html    # Redirects GitHub Pages to web/
 ```
 
 ## Browser Notes

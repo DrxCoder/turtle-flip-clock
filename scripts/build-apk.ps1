@@ -16,9 +16,9 @@ if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 foreach ($d in "$out\assets\www", "$out\gen", "$out\classes", "$out\dex", "$root\release") { New-Item -ItemType Directory -Force $d | Out-Null }
 
 # Web app, without the ?v= cache busters that file:// pages do not need
-Copy-Item index.html, styles.css, app.js, manifest.json, icon.svg, icon-180.png, icon-192.png, icon-512.png "$out\assets\www"
+Copy-Item web\index.html, web\styles.css, web\app.js, web\scenery.js, web\manifest.json, web\icon.svg, web\icon-180.png, web\icon-192.png, web\icon-512.png "$out\assets\www"
 $page = "$out\assets\www\index.html"
-$html = [IO.File]::ReadAllText($page) -replace '(styles\.css|app\.js|manifest\.json|icon\.svg)\?v=[0-9]+', '$1'
+$html = [IO.File]::ReadAllText($page) -replace '(styles\.css|app\.js|scenery\.js|manifest\.json|icon\.svg)\?v=[0-9]+', '$1'
 [IO.File]::WriteAllText($page, $html)
 
 & "$bt\aapt2.exe" compile --dir android/res -o "$out\res.zip"; Assert-Ok 'aapt2 compile'

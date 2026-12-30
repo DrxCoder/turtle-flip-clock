@@ -2,11 +2,11 @@
 const fs = require('fs');
 const path = require('path');
 
-const root = path.join(__dirname, '..');
-const out = path.join(root, 'dist');
+const root = path.join(__dirname, '..', 'web');
+const out = path.join(__dirname, '..', 'dist');
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out);
-for (const file of ['index.html', 'styles.css', 'app.js', 'sw.js', 'manifest.json', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png']) {
+for (const file of ['index.html', 'styles.css', 'app.js', 'scenery.js', 'sw.js', 'manifest.json', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png']) {
   fs.copyFileSync(path.join(root, file), path.join(out, file));
 }

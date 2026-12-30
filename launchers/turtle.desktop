@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Turtle
+GenericName=Study Flip Clock
+Comment=Full-screen flip clock with 19 themes, 3D backgrounds, and Pomodoro timer
+Exec=sh -c 'u="file://$(dirname "$(readlink -f "$0")")/../web/index.html"; google-chrome --app="$u" || chromium --app="$u" || microsoft-edge --app="$u" || xdg-open "$u"' %k
+Icon=turtle
+Terminal=false
+Categories=Utility;Education;Clock;
+StartupNotify=true

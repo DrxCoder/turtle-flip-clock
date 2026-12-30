@@ -2,17 +2,18 @@
 ' Opens Turtle in a clean standalone app window with no console flash.
 Option Explicit
 
-Dim fso, sh, url, chromePath, edgePath, edgePath2, appCmd, localHtml
+Dim fso, sh, url, chromePath, edgePath, edgePath2, appCmd, localHtml, online
 Set fso = CreateObject("Scripting.FileSystemObject")
 Set sh = CreateObject("WScript.Shell")
 
-' Prefer the live HTTPS PWA URL (enables Wake Lock + offline Service Worker caching).
-' Pass "local" as first argument to force opening the local index.html file.
-localHtml = fso.GetParentFolderName(WScript.ScriptFullName) & "\index.html"
-If WScript.Arguments.Count > 0 And LCase(WScript.Arguments(0)) = "local" Then
-  url = "file:///" & Replace(localHtml, "\", "/")
-Else
+' Opens the local copy, so no internet is needed. Keep the Turtle folder together.
+' Pass "online" as first argument to open the website instead.
+localHtml = fso.GetParentFolderName(fso.GetParentFolderName(WScript.ScriptFullName)) & "\web\index.html"
+If WScript.Arguments.Count > 0 Then online = (LCase(WScript.Arguments(0)) = "online")
+If online Then
   url = "https://drxcoder.github.io/turtle-flip-clock/"
+Else
+  url = "file:///" & Replace(localHtml, "\", "/")
 End If
 
 chromePath = "C:\Program Files\Google\Chrome\Application\chrome.exe"

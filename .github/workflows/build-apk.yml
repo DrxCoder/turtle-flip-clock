@@ -6,14 +6,7 @@ on:
     branches: [main]
     paths:
       - 'android/**'
-      - 'index.html'
-      - 'styles.css'
-      - 'app.js'
-      - 'manifest.json'
-      - 'icon.svg'
-      - 'icon-180.png'
-      - 'icon-192.png'
-      - 'icon-512.png'
+      - 'web/**'
       - '.github/workflows/build-apk.yml'
 
 permissions:
@@ -60,8 +53,8 @@ jobs:
       - name: Bundle offline web assets
         run: |
           mkdir -p build/assets/www build/gen build/classes build/dex
-          cp index.html styles.css app.js manifest.json icon.svg icon-180.png icon-192.png icon-512.png build/assets/www/
-          sed -i -E 's/(styles\.css|app\.js|manifest\.json|icon\.svg)\?v=[0-9]+/\1/g' build/assets/www/index.html
+          (cd web && cp index.html styles.css app.js scenery.js manifest.json icon.svg icon-180.png icon-192.png icon-512.png ../build/assets/www/)
+          sed -i -E 's/(styles\.css|app\.js|scenery\.js|manifest\.json|icon\.svg)\?v=[0-9]+/\1/g' build/assets/www/index.html
           ls -lh build/assets/www/
 
       - name: Compile and link Android resources
