@@ -2,8 +2,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const root = path.join(__dirname, '..', 'web');
-const out = path.join(__dirname, '..', 'dist');
+const root = path.join(__dirname, '..', '..', 'web');
+const out = path.join(__dirname, '..', '..', 'dist');
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out);

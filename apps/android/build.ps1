@@ -1,7 +1,7 @@
 # Builds release\Turtle.apk on Windows with only the Android SDK and a JDK.
 # Same steps as .github/workflows/build-apk.yml.
 $ErrorActionPreference = 'Stop'
-$root = Split-Path $PSScriptRoot -Parent
+$root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 Set-Location $root
 
 function Assert-Ok($step) { if ($LASTEXITCODE -ne 0) { throw "$step failed (exit $LASTEXITCODE)" } }
@@ -21,10 +21,10 @@ $page = "$out\assets\www\index.html"
 $html = [IO.File]::ReadAllText($page) -replace '(styles\.css|app\.js|scenery\.js|manifest\.json|icon\.svg)\?v=[0-9]+', '$1'
 [IO.File]::WriteAllText($page, $html)
 
-& "$bt\aapt2.exe" compile --dir android/res -o "$out\res.zip"; Assert-Ok 'aapt2 compile'
-& "$bt\aapt2.exe" link -o "$out\unsigned.apk" -I $jar --manifest android/AndroidManifest.xml --java "$out\gen" --auto-add-overlay "$out\res.zip"; Assert-Ok 'aapt2 link'
+& "$bt\aapt2.exe" compile --dir apps/android/res -o "$out\res.zip"; Assert-Ok 'aapt2 compile'
+& "$bt\aapt2.exe" link -o "$out\unsigned.apk" -I $jar --manifest apps/android/AndroidManifest.xml --java "$out\gen" --auto-add-overlay "$out\res.zip"; Assert-Ok 'aapt2 link'
 
-$sources = Get-ChildItem android\src, "$out\gen" -Recurse -Filter *.java | ForEach-Object FullName
+$sources = Get-ChildItem apps\android\src, "$out\gen" -Recurse -Filter *.java | ForEach-Object FullName
 & javac --release 8 -nowarn -classpath $jar -d "$out\classes" $sources; Assert-Ok 'javac'
 & jar cf "$out\classes.jar" -C "$out\classes" .; Assert-Ok 'jar'
 & "$bt\d8.bat" --release --min-api 24 --lib $jar --output "$out\dex" "$out\classes.jar"; Assert-Ok 'd8'
@@ -34,7 +34,7 @@ $sources = Get-ChildItem android\src, "$out\gen" -Recurse -Filter *.java | ForEa
 & "$bt\zipalign.exe" -p -f 4 "$out\unsigned.apk" "$out\aligned.apk"; Assert-Ok 'zipalign'
 
 # Keep this key: Android only installs an update over an app signed with the same one.
-$key = "$root\android\turtle.keystore"
+$key = "$root\apps\android\turtle.keystore"
 if (-not (Test-Path $key)) {
   & keytool -genkeypair -keystore $key -alias turtle -keyalg RSA -keysize 2048 -validity 10000 -storepass turtleflip -keypass turtleflip -dname 'CN=Turtle'
   Assert-Ok 'keytool'

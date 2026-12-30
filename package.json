@@ -3,7 +3,7 @@
   "version": "1.1.0",
   "private": true,
   "scripts": {
-    "copy-web": "node scripts/copy-web.js",
+    "copy-web": "node apps/windows/copy-web.js",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build"
   },

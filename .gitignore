@@ -15,10 +15,10 @@ node_modules/
 
 # Desktop (Tauri) build output
 dist/
-src-tauri/target/
-src-tauri/gen/
+apps/windows/target/
+apps/windows/gen/
 
 # Android build output and signing key
 build/
 release/
-android/*.keystore
+apps/android/*.keystore

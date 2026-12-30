@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'android/**'
+      - 'apps/android/**'
       - 'web/**'
       - '.github/workflows/build-apk.yml'
 
@@ -61,11 +61,11 @@ jobs:
         run: |
           BT="${{ steps.sdk.outputs.bt_dir }}"
           JAR="${{ steps.sdk.outputs.android_jar }}"
-          "$BT/aapt2" compile --dir android/res -o build/compiled_res.zip
+          "$BT/aapt2" compile --dir apps/android/res -o build/compiled_res.zip
           "$BT/aapt2" link \
             -o build/unsigned.apk \
             -I "$JAR" \
-            --manifest android/AndroidManifest.xml \
+            --manifest apps/android/AndroidManifest.xml \
             --java build/gen \
             --auto-add-overlay \
             -A build/assets \
@@ -75,7 +75,7 @@ jobs:
         run: |
           BT="${{ steps.sdk.outputs.bt_dir }}"
           JAR="${{ steps.sdk.outputs.android_jar }}"
-          find android/src build/gen -name '*.java' > build/sources.txt
+          find apps/android/src build/gen -name '*.java' > build/sources.txt
           cat build/sources.txt
           javac --release 8 -classpath "$JAR" -d build/classes @build/sources.txt
           CLASS_FILES=$(find build/classes -name '*.class')

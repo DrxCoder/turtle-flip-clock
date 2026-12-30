@@ -75,10 +75,8 @@ Then open the local URL on your PC or phone (on the same Wi-Fi network) and tap 
 ```text
 turtle/
 ├── web/          # The app: clock and themes
-├── src-tauri/    # Windows desktop build
-├── android/      # Android APK build
+├── apps/         # Windows and Android builds
 ├── launchers/    # One-click shortcuts for Windows, macOS, Linux
-├── scripts/      # Build helpers
 ├── updates/      # Day-wise update logs
 └── index.html    # Redirects GitHub Pages to web/
 ```
